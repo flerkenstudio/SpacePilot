@@ -1,0 +1,42 @@
+.smart-cleanup {
+  animation: fadeIn 0.3s ease-out;
+}
+
+.smart-cleanup table {
+  border-collapse: collapse;
+}
+
+.smart-cleanup th,
+.smart-cleanup td {
+  white-space: nowrap;
+}
+
+.smart-cleanup tr:hover {
+  background-color: theme('colors.surface.50');
+}
+
+.dark .smart-cleanup tr:hover {
+  background-color: theme('colors.surface.800/50');
+}
+
+.smart-cleanup tr.bg-primary-50 {
+  background-color: theme('colors.primary.50');
+}
+
+.dark .smart-cleanup tr.bg-primary-900\/20 {
+  background-color: theme('colors.primary.900/20');
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-slide-up {
+  animation: slideUp 0.3s ease-out;
+}

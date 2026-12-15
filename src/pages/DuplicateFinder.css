@@ -1,0 +1,41 @@
+.duplicate-finder {
+  animation: fadeIn 0.3s ease-out;
+}
+
+.duplicate-finder table {
+  border-collapse: collapse;
+}
+
+.duplicate-finder th,
+.duplicate-finder td {
+  white-space: nowrap;
+}
+
+.duplicate-finder tr:hover {
+  background-color: theme('colors.surface.50');
+}
+
+.dark .duplicate-finder tr:hover {
+  background-color: theme('colors.surface.800/50');
+}
+
+.duplicate-finder tr.bg-primary-50 {
+  background-color: theme('colors.primary.50');
+}
+
+.dark .duplicate-finder tr.bg-primary-900\/20 {
+  background-color: theme('colors.primary.900/20');
+}
+
+.duplicate-group {
+  border: 1px solid theme('colors.surface.200);
+}
+
+.dark .duplicate-group {
+  border-color: theme('colors.surface.700);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}

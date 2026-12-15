@@ -1,0 +1,26 @@
+.scan-history {
+  animation: fadeIn 0.3s ease-out;
+}
+
+.scan-history .tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scan-entry,
+.cleanup-entry,
+.quarantine-entry {
+  border: 1px solid theme('colors.surface.200);
+}
+
+.dark .scan-entry,
+.dark .cleanup-entry,
+.dark .quarantine-entry {
+  border-color: theme('colors.surface.700);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
