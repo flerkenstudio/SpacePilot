@@ -47,10 +47,6 @@ impl SafetyEngine {
             PathBuf::from(format!("{}\\Logs", system_root)),
             PathBuf::from(format!("{}\\Temp", system_root)),
             PathBuf::from(format!("{}\\SoftwareDistribution", system_root)),
-            PathBuf::from(format!("{}\\NTUSER.DAT", user_profile)),
-            PathBuf::from(format!("{}\\ntuser.dat", user_profile)),
-            PathBuf::from(format!("{}\\NTUSER.DAT.LOG1", user_profile)),
-            PathBuf::from(format!("{}\\NTUSER.DAT.LOG2", user_profile)),
         ];
         
         for path in protected {
@@ -73,10 +69,6 @@ impl SafetyEngine {
         for file in protected_files {
             self.protected_paths.insert(PathBuf::from(file));
         }
-        
-        let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Default".to_string());
-        let app_data = std::env::var("APPDATA").unwrap_or_else(|_| format!("{}\\AppData\\Roaming", user_profile));
-        let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| format!("{}\\AppData\\Local", user_profile));
         
         let user_specific_protected = vec![
             PathBuf::from(format!("{}\\NTUSER.DAT", user_profile)),

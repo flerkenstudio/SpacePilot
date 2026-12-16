@@ -14,7 +14,7 @@ pub async fn initialize_database() -> Result<SqlitePool> {
         std::fs::create_dir_all(parent)?;
     }
     
-    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display())).await?;
+    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc&journal_mode=WAL", db_path.display())).await?;
     
     run_migrations(&pool).await?;
     
