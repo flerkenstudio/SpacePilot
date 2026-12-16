@@ -7,13 +7,14 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
+use std::collections::HashSet;
 
 const PARTIAL_HASH_SIZE: usize = 64 * 1024;
 
 pub async fn find_duplicates(db: &Database, scan_session_id: i64, min_size: u64) -> Result<Vec<DuplicateGroup>> {
     let rows = sqlx::query(
         r#"
-        SELECT path, name, size, modified_at
+        SELECT path, name, size, modified_at, file_index
         FROM file_records
         WHERE scan_session_id = ? AND is_directory = 0 AND size >= ?
         ORDER BY size
@@ -31,6 +32,7 @@ pub async fn find_duplicates(db: &Database, scan_session_id: i64, min_size: u64)
         let name: String = row.get("name");
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
+        let file_index: i64 = row.get("file_index");
         
         if size > 0 {
             size_groups.entry(size as u64).or_default().push(FileInfo {
@@ -38,6 +40,7 @@ pub async fn find_duplicates(db: &Database, scan_session_id: i64, min_size: u64)
                 name,
                 size: size as u64,
                 modified_at,
+                file_index: file_index as u64,
             });
         }
     }
@@ -72,11 +75,32 @@ pub async fn find_duplicates(db: &Database, scan_session_id: i64, min_size: u64)
                     });
                 }
                 
-                for (hash, files) in final_groups {
-                    if files.len() > 1 {
-                        let size = files[0].size;
-                        let potential_reclaimable = size * (files.len() as u64 - 1);
-                        
+            for (hash, files) in final_groups {
+                if files.len() > 1 {
+                    let size = files[0].size;
+                    
+                    // Calculate reclaimable space accounting for hard links
+                    // Files with the same file_index are hard links to the same data
+                    let mut unique_inodes = HashSet::new();
+                    let mut reclaimable_files = 0u64;
+                    
+                    for file in &files {
+                        if unique_inodes.insert(file.file_index) {
+                            // This is a unique inode (not a hard link to an already counted file)
+                            reclaimable_files += 1;
+                        }
+                    }
+                    
+                    // We can reclaim space for all but one copy per unique inode
+                    // If there are N unique inodes and M total files, we can reclaim (M - N) * size
+                    let potential_reclaimable = if unique_inodes.len() > 0 {
+                        size * (files.len() as u64 - unique_inodes.len() as u64)
+                    } else {
+                        0
+                    };
+                    
+                    // Only report as duplicate group if there's actually reclaimable space
+                    if potential_reclaimable > 0 {
                         duplicate_groups.push(DuplicateGroup {
                             id: None,
                             hash,
@@ -90,6 +114,7 @@ pub async fn find_duplicates(db: &Database, scan_session_id: i64, min_size: u64)
             }
         }
     }
+    }
     
     duplicate_groups.sort_by(|a, b| b.potential_reclaimable.cmp(&a.potential_reclaimable));
     
@@ -102,6 +127,7 @@ struct FileInfo {
     name: String,
     size: u64,
     modified_at: i64,
+    file_index: u64,
 }
 
 async fn compute_partial_hashes(files: &[FileInfo]) -> Result<Vec<String>> {

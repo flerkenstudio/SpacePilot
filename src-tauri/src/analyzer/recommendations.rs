@@ -10,6 +10,25 @@ use std::io::{BufReader, Read};
 
 const PARTIAL_HASH_SIZE: usize = 64 * 1024;
 
+/// Compute BLAKE3 hash of file content for TOCTOU protection
+fn compute_content_hash(path: &str) -> Result<String> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::new(file);
+    let mut hasher = blake3::Hasher::new();
+    let mut buffer = [0u8; 128 * 1024];
+    
+    loop {
+        let bytes_read = reader.read(&mut buffer)?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
+    
+    let hash = hasher.finalize();
+    Ok(hash.to_hex().to_string())
+}
+
 pub async fn generate_recommendations(db: &Database, scan_session_id: i64) -> Result<Vec<Recommendation>> {
     let mut recommendations = Vec::new();
     
@@ -81,6 +100,8 @@ async fn find_temporary_files(db: &Database, scan_session_id: i64) -> Result<Vec
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 7 { RiskLevel::Green } else { RiskLevel::Yellow };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::TemporaryFiles,
@@ -97,6 +118,7 @@ async fn find_temporary_files(db: &Database, scan_session_id: i64) -> Result<Vec
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -160,6 +182,8 @@ async fn find_app_caches(db: &Database, scan_session_id: i64) -> Result<Vec<Reco
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 30 { RiskLevel::Green } else { RiskLevel::Yellow };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::AppCache,
@@ -176,6 +200,7 @@ async fn find_app_caches(db: &Database, scan_session_id: i64) -> Result<Vec<Reco
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -215,6 +240,8 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 30 { RiskLevel::Green } else { RiskLevel::Yellow };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::CrashDumps,
@@ -231,6 +258,7 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -270,6 +298,8 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 90 { RiskLevel::Green } else { RiskLevel::Yellow };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::OldLogs,
@@ -286,6 +316,7 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -326,6 +357,8 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 180 { RiskLevel::Yellow } else { RiskLevel::Red };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::InstallerFiles,
@@ -342,6 +375,7 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -391,6 +425,8 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 7 { RiskLevel::Green } else { RiskLevel::Yellow };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::BrowserCache,
@@ -407,6 +443,7 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -438,6 +475,8 @@ async fn find_recycle_bin(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::RecycleBin,
@@ -454,6 +493,7 @@ async fn find_recycle_bin(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -500,6 +540,7 @@ async fn find_empty_folders(db: &Database, scan_session_id: i64) -> Result<Vec<R
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": "",
             })),
         });
     }
@@ -613,6 +654,7 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
                     "duplicate_count": group.file_count,
                     "potential_reclaimable": group.potential_reclaimable,
                     "age_days": age_days,
+                    "content_hash": file.hash,
                 })),
             });
         }
@@ -733,6 +775,8 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
         
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::LargeFiles,
@@ -751,6 +795,7 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
                 "parent_path": parent_path,
                 "age_days": age_days,
                 "informational": true,
+                "content_hash": content_hash,
             })),
         });
     }
@@ -784,6 +829,8 @@ async fn find_old_downloads(db: &Database, scan_session_id: i64) -> Result<Vec<R
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
         let risk = if age_days > 180 { RiskLevel::Yellow } else { RiskLevel::Red };
         
+        let content_hash = compute_content_hash(&path).unwrap_or_default();
+        
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::OldDownloads,
@@ -800,6 +847,7 @@ async fn find_old_downloads(db: &Database, scan_session_id: i64) -> Result<Vec<R
             metadata: Some(serde_json::json!({
                 "parent_path": parent_path,
                 "age_days": age_days,
+                "content_hash": content_hash,
             })),
         });
     }

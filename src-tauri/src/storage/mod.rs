@@ -521,4 +521,54 @@ impl Database {
         
         Ok(())
     }
+    
+    pub async fn fetch_expected_hashes(
+        &self,
+        scan_session_id: i64,
+        file_paths: &[(String, RecommendationType)],
+    ) -> Result<std::collections::HashMap<String, Option<String>>> {
+        let paths: Vec<String> = file_paths.iter().map(|(p, _)| p.clone()).collect();
+        
+        if paths.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        
+        // Build placeholders for the IN clause
+        let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let query = format!(
+            r#"
+            SELECT path, metadata
+            FROM recommendations
+            WHERE scan_session_id = ? AND path IN ({})
+            "#,
+            placeholders
+        );
+        
+        let mut query_builder = sqlx::query(&query).bind(scan_session_id);
+        for path in &paths {
+            query_builder = query_builder.bind(path);
+        }
+        
+        let rows = query_builder.fetch_all(&self.pool).await?;
+        
+        let mut hash_map = std::collections::HashMap::new();
+        
+        for row in rows {
+            let path: String = row.get("path");
+            let metadata: Option<String> = row.get("metadata");
+            
+            let content_hash = metadata
+                .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+                .and_then(|v| v.get("content_hash").and_then(|h| h.as_str().map(|s| s.to_string())));
+            
+            hash_map.insert(path, content_hash);
+        }
+        
+        // Ensure all requested paths are in the map (with None if not found)
+        for path in paths {
+            hash_map.entry(path).or_insert(None);
+        }
+        
+        Ok(hash_map)
+    }
 }

@@ -2,6 +2,7 @@ use crate::models::*;
 use crate::safety::SafetyEngine;
 use crate::storage::Database;
 use anyhow::Result;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,9 @@ use std::time::SystemTime;
 use tokio::fs;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Shell::*;
+use blake3;
+use std::fs::File;
+use std::io::{BufReader, Read};
 
 pub struct CleanupEngine {
     db: Database,
@@ -57,6 +61,9 @@ impl CleanupEngine {
         let operation_id = self.db.create_cleanup_operation(&operation).await?;
         operation.id = Some(operation_id);
         
+        // Fetch expected content hashes from recommendations for TOCTOU protection
+        let expected_hashes = self.fetch_expected_hashes(scan_session_id, &file_paths).await?;
+        
         for (path, rec_type) in &file_paths {
             let mut item = CleanupItem {
                 id: None,
@@ -72,10 +79,12 @@ impl CleanupEngine {
                 original_path: None,
             };
             
+            let expected_hash = expected_hashes.get(path).cloned().flatten();
+            
             let result = match method {
-                CleanupMethod::RecycleBin => self.move_to_recycle_bin(path, rec_type, &mut item).await,
-                CleanupMethod::Quarantine => self.move_to_quarantine(path, rec_type, &mut item).await,
-                CleanupMethod::Permanent => self.delete_permanently(path, rec_type, &mut item).await,
+                CleanupMethod::RecycleBin => self.move_to_recycle_bin(path, rec_type, &mut item, expected_hash.as_deref()).await,
+                CleanupMethod::Quarantine => self.move_to_quarantine(path, rec_type, &mut item, expected_hash.as_deref()).await,
+                CleanupMethod::Permanent => self.delete_permanently(path, rec_type, &mut item, expected_hash.as_deref()).await,
             };
             
             match result {
@@ -109,7 +118,7 @@ impl CleanupEngine {
         Ok(operation)
     }
     
-    async fn move_to_recycle_bin(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem) -> Result<()> {
+    async fn move_to_recycle_bin(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem, expected_hash: Option<&str>) -> Result<()> {
         let path = Path::new(path);
         
         if !self.safety.is_cleanup_allowed(path.to_str().unwrap(), *rec_type) {
@@ -118,7 +127,7 @@ impl CleanupEngine {
         
         let validated_path = self.safety.validate_cleanup_path(path.to_str().unwrap())?;
         
-        if !self.verify_file_identity(path, &validated_path)? {
+        if !self.verify_file_identity(path, &validated_path, expected_hash)? {
             return Err(anyhow::anyhow!("File identity verification failed - file may have been replaced"));
         }
         
@@ -144,7 +153,7 @@ impl CleanupEngine {
         Ok(())
     }
     
-    async fn move_to_quarantine(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem) -> Result<()> {
+    async fn move_to_quarantine(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem, expected_hash: Option<&str>) -> Result<()> {
         let path = Path::new(path);
         
         if !self.safety.is_cleanup_allowed(path.to_str().unwrap(), *rec_type) {
@@ -153,7 +162,7 @@ impl CleanupEngine {
         
         let validated_path = self.safety.validate_cleanup_path(path.to_str().unwrap())?;
         
-        if !self.verify_file_identity(path, &validated_path)? {
+        if !self.verify_file_identity(path, &validated_path, expected_hash)? {
             return Err(anyhow::anyhow!("File identity verification failed - file may have been replaced"));
         }
         
@@ -201,7 +210,7 @@ impl CleanupEngine {
         Ok(())
     }
     
-    async fn delete_permanently(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem) -> Result<()> {
+    async fn delete_permanently(&self, path: &str, rec_type: &RecommendationType, item: &mut CleanupItem, expected_hash: Option<&str>) -> Result<()> {
         let path = Path::new(path);
         
         if !self.safety.is_cleanup_allowed(path.to_str().unwrap(), *rec_type) {
@@ -210,7 +219,7 @@ impl CleanupEngine {
         
         let validated_path = self.safety.validate_cleanup_path(path.to_str().unwrap())?;
         
-        if !self.verify_file_identity(path, &validated_path)? {
+        if !self.verify_file_identity(path, &validated_path, expected_hash)? {
             return Err(anyhow::anyhow!("File identity verification failed - file may have been replaced"));
         }
         
@@ -223,7 +232,25 @@ impl CleanupEngine {
         Ok(())
     }
     
-    fn verify_file_identity(&self, original_path: &Path, validated_path: &Path) -> Result<bool> {
+    fn compute_content_hash(path: &Path) -> Result<String> {
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(file);
+        let mut hasher = blake3::Hasher::new();
+        let mut buffer = [0u8; 128 * 1024];
+        
+        loop {
+            let bytes_read = reader.read(&mut buffer)?;
+            if bytes_read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..bytes_read]);
+        }
+        
+        let hash = hasher.finalize();
+        Ok(hash.to_hex().to_string())
+    }
+    
+    fn verify_file_identity(&self, original_path: &Path, validated_path: &Path, expected_hash: Option<&str>) -> Result<bool> {
         use std::fs;
         
         let original_meta = match fs::metadata(original_path) {
@@ -248,6 +275,14 @@ impl CleanupEngine {
         
         if original_modified != validated_modified {
             return Ok(false);
+        }
+        
+        // Verify content hash if provided
+        if let Some(expected_hash) = expected_hash {
+            let actual_hash = Self::compute_content_hash(validated_path)?;
+            if actual_hash != expected_hash {
+                return Ok(false);
+            }
         }
         
         Ok(true)
@@ -320,5 +355,13 @@ impl CleanupEngine {
         }
         
         Ok(cleared)
+    }
+    
+    async fn fetch_expected_hashes(
+        &self,
+        scan_session_id: i64,
+        file_paths: &[(String, RecommendationType)],
+    ) -> Result<std::collections::HashMap<String, Option<String>>> {
+        self.db.fetch_expected_hashes(scan_session_id, file_paths).await
     }
 }
