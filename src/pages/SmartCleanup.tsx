@@ -337,7 +337,7 @@ export default function SmartCleanup() {
                 </thead>
                 <tbody>
                   {filteredRecommendations.map((rec) => {
-                    const isSelected = rec.id && selected_recommendations.has(rec.id);
+                    const isSelected = rec.id !== undefined && selected_recommendations.has(rec.id);
                     return (
                       <tr 
                         key={rec.id} 

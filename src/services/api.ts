@@ -32,7 +32,7 @@ export const scannerApi = {
   onScanError: (callback: (error: string) => void) => 
     listen('scan-error', (event) => callback(event.payload as string)),
   onScanCancelled: (callback: () => void) => 
-    listen('scan-cancelled', (event) => callback(event.payload as void)),
+    listen('scan-cancelled', () => callback()),
 };
 
 export const analyzerApi = {

@@ -30,23 +30,23 @@
 }
 
 .settings-nav-item:hover {
-  background-color: theme('colors.surface.100);
-  color: theme('colors.surface.900);
+  background-color: theme('colors.surface.100');
+  color: theme('colors.surface.900');
 }
 
 .dark .settings-nav-item:hover {
-  background-color: theme('colors.surface.800);
-  color: theme('colors.surface.100);
+  background-color: theme('colors.surface.800');
+  color: theme('colors.surface.100');
 }
 
 .settings-nav-item.active {
-  background-color: theme('colors.primary.50);
-  color: theme('colors.primary.700);
+  background-color: theme('colors.primary.50');
+  color: theme('colors.primary.700');
 }
 
 .dark .settings-nav-item.active {
-  background-color: theme('colors.primary.900/30);
-  color: theme('colors.primary.400);
+  background-color: theme('colors.primary.900/30');
+  color: theme('colors.primary.400');
 }
 
 @keyframes fadeIn {

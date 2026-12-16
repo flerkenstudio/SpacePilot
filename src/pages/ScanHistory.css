@@ -11,13 +11,13 @@
 .scan-entry,
 .cleanup-entry,
 .quarantine-entry {
-  border: 1px solid theme('colors.surface.200);
+  border: 1px solid theme('colors.surface.200');
 }
 
 .dark .scan-entry,
 .dark .cleanup-entry,
 .dark .quarantine-entry {
-  border-color: theme('colors.surface.700);
+  border-color: theme('colors.surface.700');
 }
 
 @keyframes fadeIn {

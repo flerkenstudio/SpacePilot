@@ -72,13 +72,13 @@
 }
 
 .drive-analysis .folder-children {
-  border-left: 1px solid theme('colors.surface.200);
+  border-left: 1px solid theme('colors.surface.200');
   margin-left: 1rem;
   padding-left: 0.5rem;
 }
 
 .dark .drive-analysis .folder-children {
-  border-left-color: theme('colors.surface.700);
+  border-left-color: theme('colors.surface.700');
 }
 
 .drive-analysis table {
@@ -91,11 +91,11 @@
 }
 
 .drive-analysis tr:hover {
-  background-color: theme('colors.surface.50);
+  background-color: theme('colors.surface.50');
 }
 
 .dark .drive-analysis tr:hover {
-  background-color: theme('colors.surface.800/50);
+  background-color: theme('colors.surface.800/50');
 }
 
 @keyframes fadeIn {
