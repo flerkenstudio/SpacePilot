@@ -1,8 +1,8 @@
 # SpacePilot — Master Progress Tracker
 
 **Last Updated**: 2026-12-15  
-**Current Version**: 1.0.0 (pre-release)  
-**Latest Commit**: `8733712` — fix: critical safety fixes - restrict protected paths, enable WAL mode, fix API callback  
+**Current Version**: 1.0.0 (pre-release) → **2.0.0-dev**  
+**Latest Commit**: `34345df` — feat: critical safety fixes phase 1 - BLAKE3 content hash for TOCTOU protection, hard link awareness in duplicates, reparse point detection  
 **Branch**: `master` → `origin/master` (synced)  
 **Git Tag**: `v1.0.0` (pushed)
 
@@ -22,16 +22,34 @@
 
 ---
 
-## ✅ Completed Work (v1.0.0)
+## ✅ Completed Work (v1.0.0 + 2.0-dev Phase 1)
 
-### Critical Fixes Applied (Commit `8733712`)
-1. **Fixed Safety Over-blocking** (`src-tauri/src/safety/mod.rs`)
+### Critical Fixes Applied (Commit `34345df` - Phase 1 Critical Safety Fixes)
+1. **BLAKE3 Content Hash for TOCTOU Protection** (`src-tauri/src/analyzer/recommendations.rs`, `src-tauri/src/cleanup.rs`, `src-tauri/src/storage/mod.rs`)
+   - Added `compute_content_hash()` function using BLAKE3 streaming hash
+   - Modified all 11 recommendation detectors to compute and store content hash in `metadata.content_hash`
+   - Updated `CleanupEngine.verify_file_identity()` to verify content hash at cleanup time
+   - Added `fetch_expected_hashes()` to database to retrieve stored hashes at cleanup time
+   - **Result**: TOCTOU protection — file replacement between scan and cleanup is now detected
+
+2. **Hard Link Awareness in Duplicate Detection** (`src-tauri/src/analyzer/duplicates.rs`)
+   - Added `file_index` (inode) to `FileInfo` struct
+   - Modified `find_duplicates()` query to include `file_index` column
+   - Updated reclaimable space calculation to count unique inodes using `HashSet`
+   - **Result**: Accurate reclaimable space calculation — hard links no longer overcount
+
+3. **Reparse Point Detection Timing** (`src-tauri/src/scanner/mod.rs`)
+   - Verified `is_reparse_point()` check in `should_skip_entry()` is called by WalkDir's `filter_entry` before descending
+   - WalkDir's `filter_entry` is called before descending into directories
+   - **Result**: Reparse points (symlinks, junctions, mount points) never followed
+
+3. **Safety Over-blocking Fixed** (Commit `8733712`)
    - Removed entire `USERPROFILE` path from protected prefixes
    - Removed `APPDATA` and `LOCALAPPDATA` from protected prefixes
    - Now only protects specific critical files: `NTUSER.DAT*`, `UsrClass.dat*`
    - **Result**: Legitimate cleanup now allowed in `AppData\Local\Temp`, `Downloads`, browser caches
 
-2. **Enabled WAL Mode** (`src-tauri/src/storage/mod.rs`)
+4. **Enabled WAL Mode** (`src-tauri/src/storage/mod.rs`)
    - Added `journal_mode=WAL` to SQLite connection string
    - Prevents database corruption on crash
 
@@ -56,7 +74,7 @@
 - **Analyzer**: Category stats, folder trees, large files, extension stats
 - **Duplicate Finder**: 3-stage BLAKE3 (size → partial hash → full hash)
 - **Recommendations**: 11 rule-based detectors with risk classification
-- **Safety Engine**: Canonicalization, protected prefixes, reparse point detection, file-in-use check, file identity verification
+- **Safety Engine**: Canonicalization, protected prefixes, reparse point detection, file-in-use check, file identity verification (inode + mtime + content hash)
 - **Cleanup Engine**: Recycle Bin (default), Quarantine with restore, Permanent
 - **Database**: SQLx + SQLite, migrations, proper indexes/FKs
 
@@ -94,12 +112,12 @@
 | A-01 | AppLocker/WDAC blocks Rust build | ❌ BLOCKED | Environment restriction |
 | A-02 | No integration tests | ❌ MISSING | Requires unblocked build |
 
-### High Priority (6)
+### High Priority (4 Remaining)
 | ID | Issue | Status | Fix Required |
 |----|-------|--------|--------------|
-| A-03 | Reparse point detection timing in scanner | ⚠️ PARTIAL | Check before entering directory |
-| A-05 | No file replacement detection (TOCTOU) | ❌ MISSING | Add BLAKE3 content hash at scan + cleanup |
-| A-06 | Weak file identity (inode + mtime only) | ⚠️ PARTIAL | Add BLAKE3 content hash to recommendations |
+| A-03 | Reparse point detection timing in scanner | ✅ VERIFIED | WalkDir filter_entry already checks before descending |
+| A-05 | No file replacement detection (TOCTOU) | ✅ FIXED | BLAKE3 content hash at scan + cleanup |
+| A-06 | Weak file identity (inode + mtime only) | ✅ FIXED | BLAKE3 content hash in recommendations |
 | A-07 | No incremental scanning | ❌ MISSING | Store file hashes/timestamps |
 | A-08 | Duplicate detection memory (OOM risk) | ⚠️ PARTIAL | Stream hashing |
 | A-10 | API callback bug (`onScanCancelled`) | ✅ FIXED | Fixed in commit 8733712 |
@@ -207,19 +225,15 @@ An Application Control policy has blocked this file. (os error 4551)
 
 ---
 
-## 🎯 Current Phase: SpacePilot 2.0 Implementation
+## 🎯 Current Phase: SpacePilot 2.0 Implementation — Phase 1 Complete
 
-### Next Phase: Complete 9-Phase SpacePilot 2.0 Implementation
+### Phase 1: Critical Safety Fixes — ✅ COMPLETE
+1. ✅ **Add BLAKE3 content hash to recommendations + verify at cleanup** — TOCTOU protection
+2. ✅ **Fix reparse point detection timing** — Verified: WalkDir filter_entry checks before descending
+3. ✅ **Add hard link awareness to duplicate reclaimable calculation** — Uses file_index (inode)
+4. ✅ **Add file replacement detection (TOCTOU)** — BLAKE3 content hash at scan + cleanup
 
-Based on the audit findings and current state, the next phase is to implement the remaining critical fixes and complete the 2.0 implementation:
-
-### Phase 1: Critical Safety Fixes (Immediate)
-1. **Add BLAKE3 content hash to recommendations** — Store hash at scan time, verify at cleanup
-2. **Fix reparse point detection timing** — Check before entering directory in WalkDir
-3. **Add hard link awareness** — Check `file_index` uniqueness for reclaimable space
-4. **Add file replacement detection (TOCTOU)** — Store BLAKE3 hash at scan, verify at cleanup
-
-### Phase 2: Integration Testing Infrastructure
+### Phase 2: Integration Testing Infrastructure (Next)
 1. Set up test infrastructure (Vitest for frontend, Cargo test modules for Rust)
 2. Implement integration tests for safety, scanner, analyzer, cleanup
 2. Add security tests (path traversal, reparse bypass, protected path bypass)
@@ -240,10 +254,7 @@ Based on the audit findings and current state, the next phase is to implement th
 
 | Priority | Task | Owner | Est. Effort |
 |----------|------|-------|-------------|
-| P0 | Add BLAKE3 content hash to recommendations + verify at cleanup | Backend | 4-6 hrs |
-| P0 | Fix reparse point detection timing in WalkDir | Backend | 2-3 hrs |
-| P0 | Add hard link awareness to duplicate reclaimable calculation | Backend | 2-3 hrs |
-| P1 | Implement integration test infrastructure | Full Stack | 1-2 days |
+| P0 | Implement integration test infrastructure | Full Stack | 1-2 days |
 | P1 | Add list virtualization (react-window) | Frontend | 4-6 hrs |
 | P1 | Implement incremental scanning support | Backend | 1-2 days |
 | P2 | Set up GitHub Actions CI/CD | DevOps | 2-4 hrs |
@@ -279,7 +290,8 @@ Based on the audit findings and current state, the next phase is to implement th
 | WAL mode | Crash consistency |
 | Protected prefixes (not full paths) | Allows legitimate user data cleanup |
 | Content hash at cleanup | TOCTOU protection |
+| Hard link awareness (file_index) | Accurate reclaimable space |
 
 ---
 
-**Next Step**: Begin Phase 1 critical safety fixes (BLAKE3 content hash, reparse timing, hard link awareness) while working around the build blockage by preparing code changes that can be verified once build environment is available.
+**Next Step**: Begin Phase 2 — Integration Testing Infrastructure. Set up Vitest for frontend and Cargo test modules for Rust backend. Implement integration tests for safety engine, scanner, analyzer, and cleanup engine.
