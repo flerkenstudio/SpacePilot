@@ -2,9 +2,10 @@ use crate::models::*;
 use crate::safety::SafetyEngine;
 use crate::storage::Database;
 use anyhow::Result;
-use std::collections::HashMap;
 use blake3;
 use rayon::prelude::*;
+use sqlx::Row;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 
@@ -16,7 +17,7 @@ fn compute_content_hash(path: &str) -> Result<String> {
     let mut reader = BufReader::new(file);
     let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 128 * 1024];
-    
+
     loop {
         let bytes_read = reader.read(&mut buffer)?;
         if bytes_read == 0 {
@@ -24,14 +25,17 @@ fn compute_content_hash(path: &str) -> Result<String> {
         }
         hasher.update(&buffer[..bytes_read]);
     }
-    
+
     let hash = hasher.finalize();
     Ok(hash.to_hex().to_string())
 }
 
-pub async fn generate_recommendations(db: &Database, scan_session_id: i64) -> Result<Vec<Recommendation>> {
+pub async fn generate_recommendations(
+    db: &Database,
+    scan_session_id: i64,
+) -> Result<Vec<Recommendation>> {
     let mut recommendations = Vec::new();
-    
+
     recommendations.extend(find_temporary_files(db, scan_session_id).await?);
     recommendations.extend(find_app_caches(db, scan_session_id).await?);
     recommendations.extend(find_crash_dumps(db, scan_session_id).await?);
@@ -43,7 +47,7 @@ pub async fn generate_recommendations(db: &Database, scan_session_id: i64) -> Re
     recommendations.extend(find_duplicate_files(db, scan_session_id).await?);
     recommendations.extend(find_large_files_recommendation(db, scan_session_id).await?);
     recommendations.extend(find_old_downloads(db, scan_session_id).await?);
-    
+
     let safety = SafetyEngine::new();
     for rec in &mut recommendations {
         rec.is_eligible = safety.is_cleanup_allowed(&rec.path, rec.rec_type);
@@ -51,7 +55,7 @@ pub async fn generate_recommendations(db: &Database, scan_session_id: i64) -> Re
             rec.risk_level = RiskLevel::Red;
         }
     }
-    
+
     Ok(recommendations)
 }
 
@@ -68,40 +72,48 @@ async fn find_temporary_files(db: &Database, scan_session_id: i64) -> Result<Vec
             OR parent_path LIKE '%\\Temporary Files\\%'
             OR parent_path LIKE '%\\tmp\\%'
         )
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut total_size = 0u64;
     let mut files = Vec::new();
-    
+
     for row in rows {
         let path: String = row.get("path");
         let name: String = row.get("name");
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         total_size += size as u64;
         files.push((path, name, size as u64, modified_at, parent_path));
     }
-    
+
     if total_size == 0 {
         return Ok(Vec::new());
     }
-    
+
     let file_count = files.len();
-    let description = format!("Found {} temporary files ({})", file_count, format_bytes(total_size));
-    
+    let description = format!(
+        "Found {} temporary files ({})",
+        file_count,
+        format_bytes(total_size)
+    );
+
     let mut recs = Vec::new();
     for (path, name, size, modified_at, parent_path) in files {
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 7 { RiskLevel::Green } else { RiskLevel::Yellow };
-        
+        let risk = if age_days > 7 {
+            RiskLevel::Green
+        } else {
+            RiskLevel::Yellow
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::TemporaryFiles,
@@ -122,7 +134,7 @@ async fn find_temporary_files(db: &Database, scan_session_id: i64) -> Result<Vec
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -137,12 +149,15 @@ async fn find_app_caches(db: &Database, scan_session_id: i64) -> Result<Vec<Reco
         "\\CachedData\\",
         "\\cached_data\\",
     ];
-    
+
     let mut conditions = Vec::new();
     for path in &cache_paths {
-        conditions.push(format!("parent_path LIKE '%{}%'", path.replace('\\', "\\\\")));
+        conditions.push(format!(
+            "parent_path LIKE '%{}%'",
+            path.replace('\\', "\\\\")
+        ));
     }
-    
+
     let query = format!(
         r#"
         SELECT path, name, size, modified_at, parent_path
@@ -153,37 +168,41 @@ async fn find_app_caches(db: &Database, scan_session_id: i64) -> Result<Vec<Reco
         "#,
         conditions.join(" OR ")
     );
-    
+
     let rows = sqlx::query(&query)
         .bind(scan_session_id)
         .fetch_all(db.pool())
         .await?;
-    
+
     let mut total_size = 0u64;
     let mut files = Vec::new();
-    
+
     for row in rows {
         let path: String = row.get("path");
         let name: String = row.get("name");
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         total_size += size as u64;
         files.push((path, name, size as u64, modified_at, parent_path));
     }
-    
+
     if total_size == 0 {
         return Ok(Vec::new());
     }
-    
+
     let mut recs = Vec::new();
     for (path, name, size, modified_at, parent_path) in files {
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 30 { RiskLevel::Green } else { RiskLevel::Yellow };
-        
+        let risk = if age_days > 30 {
+            RiskLevel::Green
+        } else {
+            RiskLevel::Yellow
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::AppCache,
@@ -204,7 +223,7 @@ async fn find_app_caches(db: &Database, scan_session_id: i64) -> Result<Vec<Reco
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -223,12 +242,12 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
             OR parent_path LIKE '%\\CrashDumps\\%'
             OR parent_path LIKE '%\\CrashReports\\%'
         )
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -236,12 +255,16 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 30 { RiskLevel::Green } else { RiskLevel::Yellow };
-        
+        let risk = if age_days > 30 {
+            RiskLevel::Green
+        } else {
+            RiskLevel::Yellow
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::CrashDumps,
@@ -262,7 +285,7 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -281,12 +304,12 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
             OR parent_path LIKE '%\\logs\\%'
             OR parent_path LIKE '%\\LogFiles\\%'
         )
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -294,12 +317,16 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 90 { RiskLevel::Green } else { RiskLevel::Yellow };
-        
+        let risk = if age_days > 90 {
+            RiskLevel::Green
+        } else {
+            RiskLevel::Yellow
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::OldLogs,
@@ -320,7 +347,7 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -340,12 +367,12 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
             OR parent_path LIKE '%\\Installers\\%'
         )
         AND size > 10485760
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -353,12 +380,16 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 180 { RiskLevel::Yellow } else { RiskLevel::Red };
-        
+        let risk = if age_days > 180 {
+            RiskLevel::Yellow
+        } else {
+            RiskLevel::Red
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::InstallerFiles,
@@ -379,7 +410,7 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -392,12 +423,15 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
         "\\AppData\\Local\\Opera Software\\Opera Stable\\Cache\\",
         "\\AppData\\Local\\Vivaldi\\User Data\\Default\\Cache\\",
     ];
-    
+
     let mut conditions = Vec::new();
     for path in &browser_paths {
-        conditions.push(format!("parent_path LIKE '%{}%'", path.replace('\\', "\\\\")));
+        conditions.push(format!(
+            "parent_path LIKE '%{}%'",
+            path.replace('\\', "\\\\")
+        ));
     }
-    
+
     let query = format!(
         r#"
         SELECT path, name, size, modified_at, parent_path
@@ -408,12 +442,12 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
         "#,
         conditions.join(" OR ")
     );
-    
+
     let rows = sqlx::query(&query)
         .bind(scan_session_id)
         .fetch_all(db.pool())
         .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -421,12 +455,16 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 7 { RiskLevel::Green } else { RiskLevel::Yellow };
-        
+        let risk = if age_days > 7 {
+            RiskLevel::Green
+        } else {
+            RiskLevel::Yellow
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::BrowserCache,
@@ -447,7 +485,7 @@ async fn find_browser_caches(db: &Database, scan_session_id: i64) -> Result<Vec<
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -459,12 +497,12 @@ async fn find_recycle_bin(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         WHERE scan_session_id = ? 
         AND is_directory = 0
         AND parent_path LIKE '%\\$RECYCLE.BIN\\%'
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -472,11 +510,11 @@ async fn find_recycle_bin(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::RecycleBin,
@@ -497,7 +535,7 @@ async fn find_recycle_bin(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -509,21 +547,21 @@ async fn find_empty_folders(db: &Database, scan_session_id: i64) -> Result<Vec<R
         WHERE scan_session_id = ? 
         AND file_count = 0 
         AND directory_count = 0
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
         let name: String = row.get("name");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::EmptyFolders,
@@ -544,7 +582,7 @@ async fn find_empty_folders(db: &Database, scan_session_id: i64) -> Result<Vec<R
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -555,20 +593,20 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
         FROM file_records
         WHERE scan_session_id = ? AND is_directory = 0 AND size > 0
         ORDER BY size
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut size_groups: HashMap<u64, Vec<FileInfo>> = HashMap::new();
-    
+
     for row in rows {
         let path: String = row.get("path");
         let name: String = row.get("name");
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
-        
+
         if size > 0 {
             size_groups.entry(size as u64).or_default().push(FileInfo {
                 path,
@@ -578,29 +616,29 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
             });
         }
     }
-    
+
     let candidate_groups: Vec<Vec<FileInfo>> = size_groups
         .into_values()
         .filter(|files| files.len() > 1)
         .collect();
-    
+
     let mut duplicate_groups = Vec::new();
-    
+
     for group in candidate_groups {
         let partial_hashes = compute_partial_hashes(&group).await?;
         let mut hash_groups: HashMap<String, Vec<FileInfo>> = HashMap::new();
-        
+
         for (file, hash) in group.into_iter().zip(partial_hashes) {
             hash_groups.entry(hash).or_default().push(file);
         }
-        
+
         for (_, files) in hash_groups {
             if files.len() > 1 {
                 let full_hashes = compute_full_hashes(&files).await?;
                 let mut final_groups: HashMap<String, Vec<DuplicateFile>> = HashMap::new();
-                
+
                 for (file, hash) in files.into_iter().zip(full_hashes) {
-                    final_groups.entry(hash).or_default().push(DuplicateFile {
+                    final_groups.entry(hash.clone()).or_default().push(DuplicateFile {
                         path: file.path.clone(),
                         name: file.name,
                         size: file.size,
@@ -608,12 +646,12 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
                         hash: hash.clone(),
                     });
                 }
-                
+
                 for (hash, files) in final_groups {
                     if files.len() > 1 {
                         let size = files[0].size;
                         let potential_reclaimable = size * (files.len() as u64 - 1);
-                        
+
                         duplicate_groups.push(DuplicateGroup {
                             id: None,
                             hash,
@@ -627,14 +665,14 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
             }
         }
     }
-    
+
     duplicate_groups.sort_by(|a, b| b.potential_reclaimable.cmp(&a.potential_reclaimable));
-    
+
     let mut recs = Vec::new();
     for group in duplicate_groups {
         for file in &group.files {
             let age_days = (chrono::Utc::now().timestamp() - file.modified_at) / 86400;
-            
+
             recs.push(Recommendation {
                 id: None,
                 rec_type: RecommendationType::DuplicateFiles,
@@ -659,7 +697,7 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
             });
         }
     }
-    
+
     Ok(recs)
 }
 
@@ -695,12 +733,12 @@ async fn compute_partial_hashes(files: &[FileInfo]) -> Result<Vec<String>> {
         .par_iter()
         .map(|file| compute_partial_hash(&file.path))
         .collect();
-    
+
     let mut hashes = Vec::new();
     for result in results {
         hashes.push(result?);
     }
-    
+
     Ok(hashes)
 }
 
@@ -710,7 +748,7 @@ fn compute_partial_hash(path: &str) -> Result<String> {
     let mut buffer = vec![0u8; PARTIAL_HASH_SIZE];
     let bytes_read = reader.read(&mut buffer)?;
     buffer.truncate(bytes_read);
-    
+
     let hash = blake3::hash(&buffer);
     Ok(hash.to_hex().to_string())
 }
@@ -720,12 +758,12 @@ async fn compute_full_hashes(files: &[FileInfo]) -> Result<Vec<String>> {
         .par_iter()
         .map(|file| compute_full_hash(&file.path))
         .collect();
-    
+
     let mut hashes = Vec::new();
     for result in results {
         hashes.push(result?);
     }
-    
+
     Ok(hashes)
 }
 
@@ -734,7 +772,7 @@ fn compute_full_hash(path: &str) -> Result<String> {
     let mut reader = BufReader::new(file);
     let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 128 * 1024];
-    
+
     loop {
         let bytes_read = reader.read(&mut buffer)?;
         if bytes_read == 0 {
@@ -742,12 +780,15 @@ fn compute_full_hash(path: &str) -> Result<String> {
         }
         hasher.update(&buffer[..bytes_read]);
     }
-    
+
     let hash = hasher.finalize();
     Ok(hash.to_hex().to_string())
 }
 
-async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) -> Result<Vec<Recommendation>> {
+async fn find_large_files_recommendation(
+    db: &Database,
+    scan_session_id: i64,
+) -> Result<Vec<Recommendation>> {
     let rows = sqlx::query(
         r#"
         SELECT path, name, size, extension, category, modified_at, parent_path
@@ -757,12 +798,12 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
         AND size > 1073741824
         ORDER BY size DESC
         LIMIT 50
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -772,11 +813,11 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
         let category: String = row.get("category");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::LargeFiles,
@@ -786,7 +827,12 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
             category: serde_json::from_str(&category).unwrap_or(FileCategory::Other),
             risk_level: RiskLevel::Red,
             reason: "Large file detected - informational only".to_string(),
-            description: format!("Large {} file ({}), {} days old", extension, format_bytes(size as u64), age_days),
+            description: format!(
+                "Large {} file ({}), {} days old",
+                extension,
+                format_bytes(size as u64),
+                age_days
+            ),
             estimated_reclaimable: 0,
             is_eligible: false,
             scan_session_id,
@@ -799,7 +845,7 @@ async fn find_large_files_recommendation(db: &Database, scan_session_id: i64) ->
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -812,12 +858,12 @@ async fn find_old_downloads(db: &Database, scan_session_id: i64) -> Result<Vec<R
         AND is_directory = 0
         AND parent_path LIKE '%\\Downloads\\%'
         AND size > 1048576
-        "#
+        "#,
     )
     .bind(scan_session_id)
     .fetch_all(db.pool())
     .await?;
-    
+
     let mut recs = Vec::new();
     for row in rows {
         let path: String = row.get("path");
@@ -825,12 +871,16 @@ async fn find_old_downloads(db: &Database, scan_session_id: i64) -> Result<Vec<R
         let size: i64 = row.get("size");
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
-        
+
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
-        let risk = if age_days > 180 { RiskLevel::Yellow } else { RiskLevel::Red };
-        
+        let risk = if age_days > 180 {
+            RiskLevel::Yellow
+        } else {
+            RiskLevel::Red
+        };
+
         let content_hash = compute_content_hash(&path).unwrap_or_default();
-        
+
         recs.push(Recommendation {
             id: None,
             rec_type: RecommendationType::OldDownloads,
@@ -851,7 +901,7 @@ async fn find_old_downloads(db: &Database, scan_session_id: i64) -> Result<Vec<R
             })),
         });
     }
-    
+
     Ok(recs)
 }
 
@@ -859,12 +909,12 @@ fn format_bytes(bytes: u64) -> String {
     const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
     let mut size = bytes as f64;
     let mut unit_index = 0;
-    
+
     while size >= 1024.0 && unit_index < UNITS.len() - 1 {
         size /= 1024.0;
         unit_index += 1;
     }
-    
+
     if unit_index == 0 {
         format!("{} {}", size as u64, UNITS[unit_index])
     } else {

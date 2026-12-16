@@ -11,8 +11,10 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Select } from '@/components/ui/Select';
+import { VirtualList } from '@/components/ui/VirtualList';
 import { analyzerApi } from '@/services/api';
 import { useStore } from '@/store';
+import type { LargeFile } from '@/types';
 import './LargeFiles.css';
 
 export default function LargeFiles() {
@@ -28,6 +30,7 @@ export default function LargeFiles() {
   const [sortBy, setSortBy] = useState<'size' | 'name' | 'modified' | 'type'>('size');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [filterType, setFilterType] = useState<string>('all');
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   
   useEffect(() => {
     if (current_session && large_files.length === 0) {
@@ -126,6 +129,9 @@ export default function LargeFiles() {
     };
     return colors[category] || 'gray';
   };
+  
+  const ROW_HEIGHT = 56;
+  const LIST_HEIGHT = 500;
   
   if (!current_session) {
     return (
@@ -238,89 +244,77 @@ export default function LargeFiles() {
             <CardDescription>{filteredFiles.length} of {large_files.length} files</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
-                    <th className="w-10 p-3 text-center text-surface-500 dark:text-surface-400">#</th>
-                    <th 
-                      className="text-left p-3 font-medium text-surface-500 dark:text-surface-400 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300"
-                      onClick={() => handleSort('name')}
-                    >
-                      <div className="flex items-center gap-1">
-                        File
-                        {sortBy === 'name' && (sortDir === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}
-                      </div>
-                    </th>
-                    <th 
-                      className="text-left p-3 font-medium text-surface-500 dark:text-surface-400 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300"
-                      onClick={() => handleSort('size')}
-                    >
-                      <div className="flex items-center gap-1">
-                        Size
-                        {sortBy === 'size' && (sortDir === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}
-                      </div>
-                    </th>
-                    <th 
-                      className="text-left p-3 font-medium text-surface-500 dark:text-surface-400 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300"
-                      onClick={() => handleSort('type')}
-                    >
-                      <div className="flex items-center gap-1">
-                        Type
-                        {sortBy === 'type' && (sortDir === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}
-                      </div>
-                    </th>
-                    <th 
-                      className="text-left p-3 font-medium text-surface-500 dark:text-surface-400 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300"
-                      onClick={() => handleSort('modified')}
-                    >
-                      <div className="flex items-center gap-1">
-                        Modified
-                        {sortBy === 'modified' && (sortDir === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}
-                      </div>
-                    </th>
-                    <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Location</th>
-                    <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredFiles.map((file, index) => (
-                    <tr key={file.path} className="border-b border-surface-100 dark:border-surface-800 hover:bg-surface-50 dark:hover:bg-surface-800/50">
-                      <td className="p-3 text-center text-sm text-surface-500 dark:text-surface-400">{index + 1}</td>
-                      <td className="p-3">
-                        <div className="flex items-center gap-2">
-                          <File className="w-4 h-4 text-surface-400" />
-                          <span className="font-mono text-sm truncate max-w-[300px]">{file.name}</span>
-                        </div>
-                      </td>
-                      <td className="p-3 font-mono text-sm font-medium">{formatBytes(file.size)}</td>
-                      <td className="p-3">
-                        <Badge variant={getCategoryColor(file.category) as any} className="text-xs">
-                          {file.category}
-                        </Badge>
-                        <span className="ml-1 font-mono text-xs text-surface-500 dark:text-surface-400">.{file.extension}</span>
-                      </td>
-                      <td className="p-3 text-sm text-surface-500 dark:text-surface-400">
-                        {new Date(file.modified_at * 1000).toLocaleString()}
-                      </td>
-                      <td className="p-3 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.parent_path}>
-                        {file.parent_path}
-                      </td>
-                      <td className="p-3">
-                        <div className="flex items-center gap-1">
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            icon={<FolderOpen className="w-4 h-4" />}
-                            aria-label="Open containing folder"
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {/* Virtualized list header */}
+            <div className="flex border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50 text-surface-500 dark:text-surface-400 text-xs font-medium uppercase tracking-wider">
+              <div className="w-10 px-3 py-2 text-center">#</div>
+              <div className="flex-1 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('name')}>
+                File{sortBy === 'name' ? (sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />) : null}
+              </div>
+              <div className="w-32 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('size')}>
+                Size{sortBy === 'size' ? (sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />) : null}
+              </div>
+              <div className="w-24 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('type')}>
+                Type{sortBy === 'type' ? (sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />) : null}
+              </div>
+              <div className="w-24 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('modified')}>
+                Modified{sortBy === 'modified' ? (sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />) : null}
+              </div>
+              <div className="w-48 px-3 py-2">Location</div>
+              <div className="w-24 px-3 py-2">Actions</div>
             </div>
+            
+            {/* Virtualized scrollable list */}
+            <VirtualList
+              items={filteredFiles}
+              itemHeight={ROW_HEIGHT}
+              containerHeight={LIST_HEIGHT}
+              overscan={5}
+              getItemKey={(file: LargeFile) => file.path}
+              selectedKey={selectedFilePath}
+              onSelect={(key: string) => setSelectedFilePath(key)}
+              ariaLabel="Large files list"
+              renderItem={(file: LargeFile, index: number, isSelected: boolean) => (
+                <div
+                  className={`flex items-center gap-2 border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-surface-50 dark:hover:bg-surface-800/50'} transition-colors`}
+                  style={{ height: ROW_HEIGHT }}
+                >
+                  <div className="w-10 px-3 py-2 text-center text-sm text-surface-500 dark:text-surface-400">
+                    {index + 1}
+                  </div>
+                  <div className="flex-1 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <File className="w-4 h-4 text-surface-400" />
+                      <span className="font-mono text-sm truncate max-w-[300px]">{file.name}</span>
+                    </div>
+                  </div>
+                  <div className="w-32 px-3 py-2 font-mono text-sm font-medium text-surface-900 dark:text-surface-100">
+                    {formatBytes(file.size)}
+                  </div>
+                  <div className="w-24 px-3 py-2">
+                    <Badge variant={getCategoryColor(file.category) as any} className="text-xs">
+                      {file.category}
+                    </Badge>
+                    <span className="ml-1 font-mono text-xs text-surface-500 dark:text-surface-400">.{file.extension}</span>
+                  </div>
+                  <div className="w-24 px-3 py-2 text-sm text-surface-500 dark:text-surface-400">
+                    {new Date(file.modified_at * 1000).toLocaleString()}
+                  </div>
+                  <div className="w-48 px-3 py-2 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.parent_path}>
+                    {file.parent_path}
+                  </div>
+                  <div className="w-24 px-3 py-2">
+                    <div className="flex items-center gap-1">
+                      <Button 
+                        variant="ghost" 
+                        size="sm" 
+                        icon={<FolderOpen className="w-4 h-4" />}
+                        aria-label="Open containing folder"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            />
           </CardContent>
         </Card>
       )}

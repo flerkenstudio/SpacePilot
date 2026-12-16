@@ -92,9 +92,10 @@ export default function SmartCleanup() {
       switch (sortBy) {
         case 'size':
           return b.size - a.size;
-        case 'risk':
+        case 'risk': {
           const riskOrder = { red: 0, yellow: 1, green: 2 };
           return (riskOrder[a.risk_level] || 3) - (riskOrder[b.risk_level] || 3);
+        }
         case 'name':
           return a.name.localeCompare(b.name);
         default:

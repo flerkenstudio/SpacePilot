@@ -24,7 +24,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             error 
               ? 'border-red-500 focus:ring-red-500' 
               : 'border-surface-300 dark:border-surface-600 focus:ring-primary-500'
-          } bg-white dark:bg-surface-800 px-3 py-2 text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:border-transparent transition-all duration-200 ${className}`}
+          } bg-white dark:bg-surface-800 px-3 py-2 text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:border-transparent transition-all duration-200 ${props.disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}
           aria-invalid={error ? 'true' : 'false'}
           aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
           {...props}
@@ -70,7 +70,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
             error 
               ? 'border-red-500 focus:ring-red-500' 
               : 'border-surface-300 dark:border-surface-600 focus:ring-primary-500'
-          } bg-white dark:bg-surface-800 px-3 py-2 text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:border-transparent transition-all duration-200 resize-y ${className}`}
+          } bg-white dark:bg-surface-800 px-3 py-2 text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:border-transparent transition-all duration-200 resize-y ${props.disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}
           aria-invalid={error ? 'true' : 'false'}
           aria-describedby={error ? `${textareaId}-error` : hint ? `${textareaId}-hint` : undefined}
           {...props}

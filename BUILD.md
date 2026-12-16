@@ -68,23 +68,22 @@ cargo tauri build
 
 ## Troubleshooting
 
-### Windows Application Control Policy (AppLocker/WDAC) Blocks Build
+### Windows Application Control Policy Blocks Build
 
 **Symptoms:**
 - `error: failed to run custom build command for \`proc-macro2\``
 - `An Application Control policy has blocked this file. (os error 4551)`
 - Native binding errors for `@tauri-apps/cli`
 
-**Cause:** Corporate Windows policies block execution of unsigned binaries in temp directories.
+**Cause:** Windows Code Integrity policy (Policy ID: `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`) requires Enterprise signing level. Cargo build scripts are unsigned, generated executables compiled at build time from Rust source, so they cannot meet the signing requirement. Confirmed via Microsoft-Windows-CodeIntegrity/Operational Event ID 3077 on 3 machines.
 
 **Solutions:**
-1. **Use a machine without AppLocker/WDAC** for building
-2. **Request IT to allow** the following paths:
+1. **Use a machine without Code Integrity restrictions** for building
+2. **Request IT administrator exception** for code integrity policy `{0283ac0f-fff1-49ae-ada1-8a933130cad6}` to allow Cargo build directories:
    - `%USERPROFILE%\.cargo\*`
    - `%TEMP%\cargo-install*`
    - Project `target\debug\build\*`
-3. **Use GitHub Actions** for CI/CD builds (recommended)
-4. **Pre-built binaries**: Download from releases page
+3. **Pre-built binaries**: Download from releases page
 
 ### Missing Visual Studio Components
 ```powershell
@@ -167,15 +166,10 @@ SpacePilot/
 - Windows bundle: NSIS + MSI installers
 
 ### Database Schema
+
 Migrations in `src-tauri/migrations/`:
-- scan_sessions
-- file_records
-- folder_records
-- recommendations
-- cleanup_operations
-- cleanup_items
-- quarantine_records
-- user_settings
+- `20241215000001_initial_schema.sql` — 8 tables: scan_sessions, file_records, folder_records, recommendations, cleanup_operations, cleanup_items, quarantine_records, user_settings
+- `20241216000002_add_content_hash_and_file_index.sql` — Adds `content_hash` and `file_index` columns to `file_records` for TOCTOU protection and hard-link awareness
 
 ## Development Commands
 
@@ -184,7 +178,6 @@ Migrations in `src-tauri/migrations/`:
 npm run dev          # Start Vite dev server
 npm run build        # Build for production
 npm run preview      # Preview production build
-npm run lint         # Run ESLint
 
 # Backend only
 cd src-tauri
@@ -213,8 +206,8 @@ cargo tauri build    # Production build + installer
 3. **Cloud Sync**: Optional settings sync (opt-in)
 4. **Plugin System**: Custom cleanup rules
 5. **macOS/Linux**: Cross-platform support
-6. **Dark/Light Theme**: More theme options
-7. **Accessibility**: Full WCAG 2.1 AA compliance
+6. **Accessibility**: Full WCAG 2.1 AA compliance
+7. **Database Encryption**: SQLCipher for sensitive environments
 
 ## Support
 

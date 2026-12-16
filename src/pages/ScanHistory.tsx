@@ -1,25 +1,31 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   HardDrive, 
   Trash2, 
   Eye,
   ChevronDown,
   Download,
+  AlertTriangle,
+  CheckCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { historyApi } from '@/services/api';
+import { historyApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { ScanSession, CleanupOperation, QuarantineRecord } from '@/types';
 import './ScanHistory.css';
 
 export default function ScanHistory() {
   const { setCurrentSession } = useStore();
+  const navigate = useNavigate();
   const [scanHistory, setScanHistory] = useState<ScanSession[]>([]);
   const [cleanupHistory, setCleanupHistory] = useState<CleanupOperation[]>([]);
   const [quarantineRecords, setQuarantineRecords] = useState<QuarantineRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  const [restoreMessage, setRestoreMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'scans' | 'cleanups' | 'quarantine'>('scans');
   const [expandedScan, setExpandedScan] = useState<number | null>(null);
   
@@ -69,15 +75,30 @@ export default function ScanHistory() {
   
   const handleViewScan = async (session: ScanSession) => {
     setCurrentSession(session);
-    // Navigate to drive analysis
+    if (session.drive_letters.length > 0) {
+      navigate(`/drives?drive=${session.drive_letters[0]}`);
+    }
   };
   
-  const handleRestore = async (_record: QuarantineRecord) => {
+  const handleRestore = async (record: QuarantineRecord) => {
+    if (!record.id) return;
+    
+    if (!window.confirm(`Restore "${record.name}" to its original location?\n\n${record.original_path}`)) {
+      return;
+    }
+    
+    setRestoringId(record.id);
+    setRestoreMessage(null);
+    
     try {
-      // Actually call restore API
-      // await historyApi.restoreFromQuarantine(record.id!);
+      await cleanerApi.restoreFromQuarantine(record.id);
+      setRestoreMessage({ type: 'success', text: `Restored "${record.name}" successfully` });
+      await loadHistory();
     } catch (error) {
+      setRestoreMessage({ type: 'error', text: `Failed to restore "${record.name}": ${error}` });
       console.error('Failed to restore:', error);
+    } finally {
+      setRestoringId(null);
     }
   };
   
@@ -271,6 +292,18 @@ export default function ScanHistory() {
       
       {activeTab === 'quarantine' && (
         <div className="space-y-4">
+          {restoreMessage && (
+            <Card className={restoreMessage.type === 'success' ? 'border-green-200 dark:border-green-800' : 'border-red-200 dark:border-red-800'}>
+              <CardContent className="flex items-start gap-3 p-4">
+                <div className={`w-5 h-5 mt-0.5 ${restoreMessage.type === 'success' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {restoreMessage.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+                </div>
+                <span className={`text-sm ${restoreMessage.type === 'success' ? 'text-green-800 dark:text-green-400' : 'text-red-800 dark:text-red-400'}`}>
+                  {restoreMessage.text}
+                </span>
+              </CardContent>
+            </Card>
+          )}
           {loading ? (
             <Card>
               <CardContent className="py-12 text-center">
@@ -309,8 +342,8 @@ export default function ScanHistory() {
                           {formatDate(record.deleted_at)}
                         </div>
                       </div>
-                      <Button variant="ghost" size="sm" onClick={() => handleRestore(record)} icon={<Eye className="w-4 h-4" />}>
-                        Restore
+                      <Button variant="ghost" size="sm" onClick={() => handleRestore(record)} icon={<Eye className="w-4 h-4" />} disabled={restoringId === record.id}>
+                        {restoringId === record.id ? 'Restoring...' : 'Restore'}
                       </Button>
                     </div>
                   </div>

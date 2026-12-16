@@ -35,6 +35,7 @@ export interface FileRecord {
   parent_path: string;
   drive_letter: string;
   scan_session_id: number;
+  content_hash?: string;
 }
 
 export interface FolderRecord {
@@ -72,6 +73,7 @@ export interface ScanSession {
   total_directories: number;
   total_size: number;
   error_count: number;
+  scan_type?: 'full' | 'quick' | 'incremental';
 }
 
 export interface CategoryStats {
@@ -205,6 +207,24 @@ export interface ExtensionStat {
   count: number;
   total_size: number;
 }
+
+export interface IncrementalScanResult {
+  new_files: FileRecord[];
+  modified_files: FileRecord[];
+  deleted_files: FileRecord[];
+  renamed_files: RenamedFile[];
+  unchanged_count: number;
+  total_changes: number;
+}
+
+export interface RenamedFile {
+  old_path: string;
+  new_path: string;
+  content_hash: string;
+  size: number;
+}
+
+export type FileChangeType = 'new' | 'modified' | 'deleted' | 'renamed' | 'unchanged';
 
 export interface AppState {
   drives: Drive[];

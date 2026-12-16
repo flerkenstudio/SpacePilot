@@ -16,8 +16,10 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { settingsApi } from '@/services/api';
+import { cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import { useTheme } from '@/hooks/useTheme';
+import { validateExcludedPaths } from '@/utils/pathValidation';
 import './Settings.css';
 
 export default function Settings() {
@@ -25,23 +27,39 @@ export default function Settings() {
   const { theme, setTheme } = useTheme();
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [excludedPathErrors, setExcludedPathErrors] = useState<string[]>([]);
   const [quarantineSize, setQuarantineSize] = useState(0);
+  const [quarantineLoading, setQuarantineLoading] = useState(false);
+  const [quarantineError, setQuarantineError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>('general');
+  const [dbActionMessage, setDbActionMessage] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   
+  // Refresh quarantine size whenever the settings page becomes active.
   useEffect(() => {
     loadQuarantineSize();
-  }, []);
+  }, [activeSection]);
   
   const loadQuarantineSize = async () => {
+    setQuarantineLoading(true);
+    setQuarantineError(null);
     try {
-      const size = await settingsApi.getSettings().then(() => 0); // Would call actual API
+      const size = await cleanerApi.getQuarantineSize();
       setQuarantineSize(size);
     } catch (error) {
+      setQuarantineError(error instanceof Error ? error.message : 'Failed to load quarantine size');
       console.error('Failed to load quarantine size:', error);
+    } finally {
+      setQuarantineLoading(false);
     }
   };
   
   const handleSave = async () => {
+    const { valid } = validateExcludedPaths(settings.excluded_paths);
+    if (!valid) {
+      setExcludedPathErrors(validateExcludedPaths(settings.excluded_paths).errors);
+      return;
+    }
+    setExcludedPathErrors([]);
     setSaving(true);
     try {
       await settingsApi.updateSettings(settings);
@@ -57,13 +75,39 @@ export default function Settings() {
   const handleClearQuarantine = async () => {
     if (!confirm('Are you sure you want to clear all quarantined files? This cannot be undone.')) return;
     try {
-      // Would call clear quarantine API
-      setQuarantineSize(0);
+      await cleanerApi.clearQuarantine();
+      await loadQuarantineSize();
     } catch (error) {
       console.error('Failed to clear quarantine:', error);
+      setQuarantineError(error instanceof Error ? error.message : 'Failed to clear quarantine');
     }
   };
   
+  const handleVacuumDatabase = async () => {
+    if (!window.confirm('Vacuum the SQLite database to reclaim space? This may take a moment.')) return;
+    try {
+      await settingsApi.vacuumDatabase();
+      setDbActionMessage({ type: 'info', text: 'Database vacuum completed successfully.' });
+    } catch (error) {
+      setDbActionMessage({ type: 'error', text: 'Database vacuum failed: ' + (error instanceof Error ? error.message : String(error)) });
+    }
+  };
+
+  const handleReindexTables = async () => {
+    if (!window.confirm('Reindex all database tables? This may take a moment.')) return;
+    try {
+      await settingsApi.reindexDatabase();
+      setDbActionMessage({ type: 'info', text: 'Database reindex completed successfully.' });
+    } catch (error) {
+      setDbActionMessage({ type: 'error', text: 'Database reindex failed: ' + (error instanceof Error ? error.message : String(error)) });
+    }
+  };
+
+  const handleClearAllHistory = async () => {
+    if (!window.confirm('Clear all scan history, cleanup history, and quarantine records? This cannot be undone.')) return;
+    setDbActionMessage({ type: 'info', text: 'Clear all history requires backend support (not yet implemented).' });
+  };
+
   const formatBytes = (bytes: number): string => {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -87,12 +131,23 @@ export default function Settings() {
         <p className="text-surface-500 dark:text-surface-400">Configure SpacePilot to your preferences</p>
       </div>
       
-      {saveSuccess && (
-        <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-center gap-3 animate-slide-down">
-          <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
-          <span className="text-green-800 dark:text-green-200">Settings saved successfully</span>
-        </div>
-      )}
+        {saveSuccess && (
+          <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-center gap-3 animate-slide-down">
+            <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
+            <span className="text-green-800 dark:text-green-200">Settings saved successfully</span>
+          </div>
+        )}
+        
+        {dbActionMessage && (
+          <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${dbActionMessage.type === 'info' ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800' : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'}`}>
+            <div className={`w-5 h-5 ${dbActionMessage.type === 'info' ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'}`}>
+              {dbActionMessage.type === 'info' ? <AlertTriangle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+            </div>
+            <span className={`text-sm ${dbActionMessage.type === 'info' ? 'text-blue-800 dark:text-blue-400' : 'text-red-800 dark:text-red-400'}`}>
+              {dbActionMessage.text}
+            </span>
+          </div>
+        )}
       
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         <aside className="lg:col-span-1">
@@ -308,21 +363,38 @@ export default function Settings() {
                             const newPaths = [...settings.excluded_paths];
                             newPaths[index] = e.target.value;
                             setSettings({ excluded_paths: newPaths });
+                            const { valid, errors } = validateExcludedPaths(newPaths);
+                            setExcludedPathErrors(valid ? [] : errors);
                           }}
                           placeholder="C:\\Path\\To\\Exclude"
                           className="flex-1"
+                          aria-invalid={excludedPathErrors[index] ? 'true' : 'false'}
                         />
+                        {excludedPathErrors[index] && (
+                          <span className="text-xs text-red-600 dark:text-red-400 mt-1">
+                            {excludedPathErrors[index]}
+                          </span>
+                        )}
                         <Button variant="ghost" size="sm" onClick={() => {
                           const newPaths = settings.excluded_paths.filter((_, i) => i !== index);
                           setSettings({ excluded_paths: newPaths });
+                          const { valid, errors } = validateExcludedPaths(newPaths);
+                          setExcludedPathErrors(valid ? [] : errors);
                         }} icon={<Trash2 className="w-4 h-4" />} />
                       </div>
                     ))}
                     <Button variant="secondary" size="sm" onClick={() => {
                       setSettings({ excluded_paths: [...settings.excluded_paths, ''] });
+                      const { valid, errors } = validateExcludedPaths([...settings.excluded_paths, '']);
+                      setExcludedPathErrors(valid ? [] : errors);
                     }} icon={<FolderOpen className="w-4 h-4" />}>
                       Add Exclusion
                     </Button>
+                    {excludedPathErrors.length > 0 && (
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-2">
+                        Fix invalid excluded paths before saving.
+                      </p>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -369,12 +441,18 @@ export default function Settings() {
                       className="w-48"
                     />
                     <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">
-                      Current: {formatBytes(quarantineSize)} / {formatBytes(settings.max_quarantine_size)}
+                      {quarantineLoading ? (
+                        <span className="animate-pulse">Loading...</span>
+                      ) : quarantineError ? (
+                        <span className="text-red-500 dark:text-red-400">{quarantineError}</span>
+                      ) : (
+                        <>Current: {formatBytes(quarantineSize)} / {formatBytes(settings.max_quarantine_size)}</>
+                      )}
                     </p>
                   </div>
                   
-                  <Button variant="danger" onClick={handleClearQuarantine} icon={<Trash2 className="w-4 h-4" />}>
-                    Clear All Quarantined Files
+                  <Button variant="danger" onClick={handleClearQuarantine} disabled={quarantineLoading} icon={<Trash2 className="w-4 h-4" />}>
+                    {quarantineLoading ? 'Clearing...' : 'Clear All Quarantined Files'}
                   </Button>
                 </CardContent>
               </Card>
@@ -494,13 +572,13 @@ export default function Settings() {
                   </div>
                   
                   <div className="flex gap-3">
-                    <Button variant="secondary" icon={<RefreshCw className="w-4 h-4" />}>
+                    <Button variant="secondary" onClick={handleVacuumDatabase} icon={<RefreshCw className="w-4 h-4" />}>
                       Vacuum Database
                     </Button>
-                    <Button variant="secondary" icon={<Database className="w-4 h-4" />}>
+                    <Button variant="secondary" onClick={handleReindexTables} icon={<Database className="w-4 h-4" />}>
                       Reindex Tables
                     </Button>
-                    <Button variant="danger" icon={<Trash2 className="w-4 h-4" />}>
+                    <Button variant="danger" onClick={handleClearAllHistory} icon={<Trash2 className="w-4 h-4" />}>
                       Clear All History
                     </Button>
                   </div>
@@ -526,8 +604,8 @@ export default function Settings() {
       </div>
       
       <div className="mt-8 flex justify-end gap-3">
-        <Button variant="secondary" onClick={handleSave} disabled={saving} icon={<Save className="w-4 h-4" />}>
-          {saving ? 'Saving...' : 'Save Settings'}
+        <Button variant="secondary" onClick={handleSave} disabled={saving || excludedPathErrors.length > 0} icon={<Save className="w-4 h-4" />}>
+          {saving ? 'Saving...' : excludedPathErrors.length > 0 ? 'Fix invalid paths' : 'Save Settings'}
         </Button>
       </div>
     </div>

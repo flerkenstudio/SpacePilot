@@ -63,6 +63,8 @@ pub struct FileRecord {
     pub parent_path: String,
     pub drive_letter: String,
     pub scan_session_id: i64,
+    /// BLAKE3 content hash for change detection (populated for Full scans, None for Quick).
+    pub content_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +107,39 @@ pub struct ScanSession {
     pub total_directories: u64,
     pub total_size: u64,
     pub error_count: u64,
+    /// Type of scan performed.
+    pub scan_type: ScanType,
+}
+
+/// Result of an incremental scan, detailing what changed since the previous scan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IncrementalScanResult {
+    pub new_files: Vec<FileRecord>,
+    pub modified_files: Vec<FileRecord>,
+    pub deleted_files: Vec<FileRecord>,
+    pub renamed_files: Vec<RenamedFile>,
+    pub unchanged_count: u64,
+    pub total_changes: u64,
+}
+
+/// A file that was detected as renamed (same content hash, different path).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenamedFile {
+    pub old_path: String,
+    pub new_path: String,
+    pub content_hash: String,
+    pub size: u64,
+}
+
+/// Type of change detected for a single file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileChangeType {
+    New,
+    Modified,
+    Deleted,
+    Renamed,
+    Unchanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +149,24 @@ pub enum ScanSessionStatus {
     Completed,
     Cancelled,
     Failed,
+}
+
+/// Type of scan to perform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScanType {
+    /// Scan all files from scratch (existing behavior).
+    Full,
+    /// Scan only file metadata (size, timestamps) without content hashing — fast.
+    Quick,
+    /// Compare against previous scan and only process new/modified/deleted files.
+    Incremental,
+}
+
+impl Default for ScanType {
+    fn default() -> Self {
+        ScanType::Full
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,6 +205,8 @@ pub struct DuplicateFile {
     pub size: u64,
     pub modified_at: i64,
     pub hash: String,
+    /// Windows file index (inode) for hard-link awareness; 0 when not captured.
+    pub file_index: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

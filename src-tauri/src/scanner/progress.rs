@@ -27,7 +27,7 @@ impl ProgressTracker {
             start_time: Arc::new(tokio::sync::RwLock::new(chrono::Utc::now().timestamp())),
         }
     }
-    
+
     pub async fn start_periodic_updates(&self) {
         let mut interval = interval(Duration::from_millis(500));
         let tx = self.tx.clone();
@@ -38,13 +38,16 @@ impl ProgressTracker {
         let total_size = self.total_size.clone();
         let errors = self.errors.clone();
         let start_time = self.start_time.clone();
-        
+
         tokio::spawn(async move {
             loop {
                 interval.tick().await;
-                
+
                 let stage = *current_stage.read().await;
-                if matches!(stage, ScanStage::Completed | ScanStage::Cancelled | ScanStage::Failed) {
+                if matches!(
+                    stage,
+                    ScanStage::Completed | ScanStage::Cancelled | ScanStage::Failed
+                ) {
                     let progress = ScanProgress {
                         stage,
                         current_path: current_path.read().await.clone(),
@@ -58,7 +61,7 @@ impl ProgressTracker {
                     let _ = tx.send(progress);
                     break;
                 }
-                
+
                 let progress = ScanProgress {
                     stage,
                     current_path: current_path.read().await.clone(),
@@ -69,34 +72,34 @@ impl ProgressTracker {
                     start_time: *start_time.read().await,
                     estimated_time_remaining: None,
                 };
-                
+
                 if tx.send(progress).is_err() {
                     break;
                 }
             }
         });
     }
-    
+
     pub async fn set_stage(&self, stage: ScanStage) {
         *self.current_stage.write().await = stage;
     }
-    
+
     pub async fn set_path(&self, path: String) {
         *self.current_path.write().await = path;
     }
-    
+
     pub async fn increment_files(&self, count: u64) {
         *self.files_scanned.write().await += count;
     }
-    
+
     pub async fn increment_dirs(&self, count: u64) {
         *self.directories_scanned.write().await += count;
     }
-    
+
     pub async fn add_size(&self, size: u64) {
         *self.total_size.write().await += size;
     }
-    
+
     pub async fn increment_errors(&self, count: u64) {
         *self.errors.write().await += count;
     }

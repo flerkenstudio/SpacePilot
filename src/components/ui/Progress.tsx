@@ -11,6 +11,7 @@ interface ProgressProps extends HTMLAttributes<HTMLDivElement> {
 export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
   ({ className = '', value, max = 100, showLabel = false, variant = 'default', size = 'md', children, ...props }, ref) => {
     const percentage = Math.min(Math.max((value / max) * 100, 0), 100);
+    const clampedValue = Math.min(Math.max(value, 0), max);
     
     const variantClasses = {
       default: 'bg-primary-600',
@@ -42,22 +43,20 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
     };
     
     return (
-      <div ref={ref} className={`w-full ${className}`} {...props}>
-        <div className={`w-full ${trackSizeClasses[size]} rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden`}>
-          <div
-            className={`${variantClasses[variant]} ${sizeClasses[size]} rounded-full transition-all duration-300 ease-out`}
-            style={{ width: `${percentage}%` }}
-            role="progressbar"
-            aria-valuenow={value}
-            aria-valuemin={0}
-            aria-valuemax={max}
-            aria-label={getAriaLabel(children)}
-          />
-        </div>
+      <div className={`w-full ${trackSizeClasses[size]} rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden ${className}`} ref={ref} {...props}>
+        <div
+          className={`${variantClasses[variant]} ${sizeClasses[size]} rounded-full transition-all duration-300 ease-out`}
+          style={{ width: `${percentage}%` }}
+          role="progressbar"
+          aria-valuenow={clampedValue}
+          aria-valuemin={0}
+          aria-valuemax={max}
+          aria-label={getAriaLabel(children)}
+        />
         {showLabel && (
           <div className="flex justify-between text-xs text-surface-500 dark:text-surface-400 mt-1">
             <span>{children || `${Math.round(percentage)}%`}</span>
-            <span>{formatBytes(value)}/{formatBytes(max)}</span>
+            <span>{clampedValue}/{max}</span>
           </div>
         )}
       </div>
@@ -66,11 +65,3 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
 );
 
 Progress.displayName = 'Progress';
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}

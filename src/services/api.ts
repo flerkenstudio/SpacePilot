@@ -22,7 +22,7 @@ export const drivesApi = {
 };
 
 export const scannerApi = {
-  startScan: (driveLetters: string[]) => invoke<ScanSession>('start_scan', { driveLetters }),
+  startScan: (driveLetters: string[], scanType?: string) => invoke<ScanSession>('start_scan', { driveLetters, scanType }),
   cancelScan: () => invoke<void>('cancel_scan'),
   
   onScanProgress: (callback: (progress: ScanProgress) => void) => 
@@ -73,4 +73,6 @@ export const historyApi = {
 export const settingsApi = {
   getSettings: () => invoke<UserSettings>('get_settings'),
   updateSettings: (settings: UserSettings) => invoke<void>('update_settings', { settings }),
+  vacuumDatabase: () => invoke<void>('vacuum_database'),
+  reindexDatabase: () => invoke<void>('reindex_database'),
 };

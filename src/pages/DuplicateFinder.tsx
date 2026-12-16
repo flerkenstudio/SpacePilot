@@ -11,9 +11,10 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { VirtualList } from '@/components/ui/VirtualList';
 import { analyzerApi } from '@/services/api';
 import { useStore } from '@/store';
-import type { DuplicateGroup } from '@/types';
+import type { DuplicateGroup, DuplicateFile } from '@/types';
 import './DuplicateFinder.css';
 
 export default function DuplicateFinder() {
@@ -90,6 +91,9 @@ export default function DuplicateFinder() {
   
   const totalReclaimable = duplicate_groups.reduce((sum, g) => sum + g.potential_reclaimable, 0);
   const totalDuplicates = duplicate_groups.reduce((sum, g) => sum + g.file_count - 1, 0);
+  
+  const FILE_ROW_HEIGHT = 52;
+  const FILE_LIST_HEIGHT = 200;
   
   if (!current_session) {
     return (
@@ -222,71 +226,76 @@ export default function DuplicateFinder() {
                     
                     {isExpanded && (
                       <CardContent className="p-0 pt-4">
-                        <div className="overflow-x-auto">
-                          <table className="w-full">
-                            <thead>
-                              <tr className="border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
-                                <th className="w-10 p-3 text-center"></th>
-                                <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">File</th>
-                                <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Size</th>
-                                <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Modified</th>
-                                <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Path</th>
-                                <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {group.files.map((file, fileIndex) => {
-                                const isSelected = selectedFiles.has(file.path);
-                                const isFirst = fileIndex === 0;
-                                return (
-                                  <tr 
-                                    key={file.path} 
-                                    className={`border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : ''} ${isFirst ? 'font-medium' : ''}`}
-                                  >
-                                    <td className="p-3 text-center">
-                                      <input
-                                        type="checkbox"
-                                        checked={isSelected}
-                                        onChange={() => toggleFileSelection(file.path)}
-                                        disabled={isFirst}
-                                        className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
-                                      />
-                                    </td>
-                                    <td className="p-3">
-                                      <div className="flex items-center gap-2">
-                                        {isFirst && <span className="text-green-600 dark:text-green-400" title="Original (first found)">★</span>}
-                                        <span className="font-mono text-sm truncate max-w-[250px]">{file.name}</span>
-                                      </div>
-                                    </td>
-                                    <td className="p-3 font-mono text-sm">{formatBytes(file.size)}</td>
-                                    <td className="p-3 text-sm text-surface-500 dark:text-surface-400">
-                                      {new Date(file.modified_at * 1000).toLocaleString()}
-                                    </td>
-                                    <td className="p-3 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.path}>
-                                      {file.path}
-                                    </td>
-                                    <td className="p-3">
-                                      <div className="flex items-center gap-1">
-                                        <Button 
-                                          variant="ghost" 
-                                          size="sm" 
-                                          icon={<Eye className="w-4 h-4" />}
-                                          aria-label="Preview"
-                                        />
-                                        <Button 
-                                          variant="ghost" 
-                                          size="sm" 
-                                          icon={<FolderOpen className="w-4 h-4" />}
-                                          aria-label="Open folder"
-                                        />
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
+                        {/* Virtualized file list within this group */}
+                        <div className="flex border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50 text-surface-500 dark:text-surface-400 text-xs font-medium uppercase tracking-wider mb-1">
+                          <div className="w-10 px-2 py-1 text-center">✓</div>
+                          <div className="flex-1 px-2 py-1">File</div>
+                          <div className="w-24 px-2 py-1">Size</div>
+                          <div className="w-32 px-2 py-1">Modified</div>
+                          <div className="w-64 px-2 py-1">Path</div>
+                          <div className="w-24 px-2 py-1">Actions</div>
                         </div>
+                        
+                        <VirtualList
+                          items={group.files}
+                          itemHeight={FILE_ROW_HEIGHT}
+                          containerHeight={FILE_LIST_HEIGHT}
+                          overscan={3}
+                          getItemKey={(file: DuplicateFile) => file.path}
+                          selectedKey={null}
+                          ariaLabel={`Duplicate files for group ${group.hash.substring(0, 8)}`}
+                          renderItem={(file: DuplicateFile, index: number, _isSelected: boolean) => {
+                            const isSelected = selectedFiles.has(file.path);
+                            const isFirst = index === 0;
+                            return (
+                              <div
+                                className={`flex items-center gap-2 border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-surface-50 dark:hover:bg-surface-800/50'} transition-colors`}
+                                style={{ height: FILE_ROW_HEIGHT }}
+                              >
+                                <div className="w-10 px-2 py-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => toggleFileSelection(file.path)}
+                                    disabled={isFirst}
+                                    className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                                  />
+                                </div>
+                                <div className="flex-1 px-2 py-2">
+                                  <div className="flex items-center gap-2">
+                                    {isFirst && <span className="text-green-600 dark:text-green-400" title="Original (first found)">★</span>}
+                                    <span className="font-mono text-sm truncate max-w-[250px]">{file.name}</span>
+                                  </div>
+                                </div>
+                                <div className="w-24 px-2 py-2 font-mono text-sm text-surface-900 dark:text-surface-100">
+                                  {formatBytes(file.size)}
+                                </div>
+                                <div className="w-32 px-2 py-2 text-sm text-surface-500 dark:text-surface-400">
+                                  {new Date(file.modified_at * 1000).toLocaleString()}
+                                </div>
+                                <div className="w-64 px-2 py-2 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.path}>
+                                  {file.path}
+                                </div>
+                                <div className="w-24 px-2 py-2">
+                                  <div className="flex items-center gap-1">
+                                    <Button 
+                                      variant="ghost" 
+                                      size="sm" 
+                                      icon={<Eye className="w-4 h-4" />}
+                                      aria-label="Preview"
+                                    />
+                                    <Button 
+                                      variant="ghost" 
+                                      size="sm" 
+                                      icon={<FolderOpen className="w-4 h-4" />}
+                                      aria-label="Open folder"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
                       </CardContent>
                     )}
                   </Card>

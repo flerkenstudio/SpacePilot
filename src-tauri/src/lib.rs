@@ -1,14 +1,12 @@
-mod models;
-mod storage;
-mod scanner;
-mod analyzer;
-mod safety;
-mod cleanup;
-mod commands;
+pub mod analyzer;
+pub mod cleanup;
+pub mod commands;
+pub mod models;
+pub mod safety;
+pub mod scanner;
+pub mod storage;
 
-use crate::commands::{
-    drives, scanner, analyzer, recommendations, cleaner, history, settings
-};
+use crate::commands::{analyzer as cmd_analyzer, cleaner, drives, history, recommendations, scanner as cmd_scanner, settings};
 use crate::storage::initialize_database;
 use std::sync::Arc;
 use tauri::Manager;
@@ -22,26 +20,28 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let db = tauri::async_runtime::block_on(async {
-                initialize_database().await.expect("Failed to initialize database")
+                initialize_database()
+                    .await
+                    .expect("Failed to initialize database")
             });
-            
+
             app.manage(Arc::new(db));
-            
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             drives::get_drives,
             drives::refresh_drive,
             drives::get_drive_info,
-            scanner::start_scan,
-            scanner::cancel_scan,
-            scanner::get_scan_progress,
-            analyzer::analyze_storage,
-            analyzer::get_large_files,
-            analyzer::find_duplicates,
-            analyzer::generate_recommendations,
-            analyzer::get_folder_tree,
-            analyzer::get_extension_stats,
+            cmd_scanner::start_scan,
+            cmd_scanner::cancel_scan,
+            cmd_scanner::get_scan_progress,
+            cmd_analyzer::analyze_storage,
+            cmd_analyzer::get_large_files,
+            cmd_analyzer::find_duplicates,
+            cmd_analyzer::generate_recommendations,
+            cmd_analyzer::get_folder_tree,
+            cmd_analyzer::get_extension_stats,
             recommendations::get_recommendations,
             cleaner::cleanup_files,
             cleaner::restore_from_quarantine,
@@ -52,6 +52,8 @@ pub fn run() {
             history::get_quarantine_records,
             settings::get_settings,
             settings::update_settings,
+            settings::vacuum_database,
+            settings::reindex_database,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

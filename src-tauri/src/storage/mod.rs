@@ -1,30 +1,31 @@
-pub mod database;
-pub mod migrations;
-
 use crate::models::*;
 use anyhow::Result;
-use sqlx::{SqlitePool, Row};
-use std::path::PathBuf;
 use directories::ProjectDirs;
+use sqlx::{Row, SqlitePool};
+use std::path::PathBuf;
 
 pub async fn initialize_database() -> Result<SqlitePool> {
     let db_path = get_database_path()?;
-    
+
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    
-    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc&journal_mode=WAL", db_path.display())).await?;
-    
+
+    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display()))
+        .await?;
+
+    // Enable WAL journal mode for crash consistency (sqlx does not accept it as a URL param).
+    let _ = sqlx::query("PRAGMA journal_mode=WAL").execute(&pool).await;
+
     run_migrations(&pool).await?;
-    
+
     Ok(pool)
 }
 
 fn get_database_path() -> Result<PathBuf> {
     let proj_dirs = ProjectDirs::from("com", "spacepilot", "SpacePilot")
         .ok_or_else(|| anyhow::anyhow!("Could not determine config directory"))?;
-    
+
     Ok(proj_dirs.data_dir().join("spacepilot.db"))
 }
 
@@ -33,6 +34,7 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct Database {
     pool: SqlitePool,
 }
@@ -41,16 +43,16 @@ impl Database {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
-    
+
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
-    
+
     pub async fn create_scan_session(&self, session: &ScanSession) -> Result<i64> {
         let result = sqlx::query(
             r#"
-            INSERT INTO scan_sessions (drive_letters, started_at, status, total_files, total_directories, total_size, error_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO scan_sessions (drive_letters, started_at, status, total_files, total_directories, total_size, error_count, scan_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#
         )
         .bind(serde_json::to_string(&session.drive_letters)?)
@@ -60,17 +62,18 @@ impl Database {
         .bind(session.total_directories as i64)
         .bind(session.total_size as i64)
         .bind(session.error_count as i64)
+        .bind(serde_json::to_string(&session.scan_type)?)
         .execute(&self.pool)
         .await?;
-        
+
         Ok(result.last_insert_rowid())
     }
-    
+
     pub async fn update_scan_session(&self, session: &ScanSession) -> Result<()> {
         sqlx::query(
             r#"
             UPDATE scan_sessions 
-            SET completed_at = ?, status = ?, total_files = ?, total_directories = ?, total_size = ?, error_count = ?
+            SET completed_at = ?, status = ?, total_files = ?, total_directories = ?, total_size = ?, error_count = ?, scan_type = ?
             WHERE id = ?
             "#
         )
@@ -80,17 +83,18 @@ impl Database {
         .bind(session.total_directories as i64)
         .bind(session.total_size as i64)
         .bind(session.error_count as i64)
+        .bind(serde_json::to_string(&session.scan_type)?)
         .bind(session.id.unwrap())
         .execute(&self.pool)
         .await?;
-        
+
         Ok(())
     }
-    
+
     pub async fn get_scan_sessions(&self, limit: i64) -> Result<Vec<ScanSession>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, drive_letters, started_at, completed_at, status, total_files, total_directories, total_size, error_count
+            SELECT id, drive_letters, started_at, completed_at, status, total_files, total_directories, total_size, error_count, scan_type
             FROM scan_sessions
             ORDER BY started_at DESC
             LIMIT ?
@@ -99,7 +103,7 @@ impl Database {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut sessions = Vec::new();
         for row in rows {
             sessions.push(ScanSession {
@@ -112,20 +116,25 @@ impl Database {
                 total_directories: row.get::<i64, _>("total_directories") as u64,
                 total_size: row.get::<i64, _>("total_size") as u64,
                 error_count: row.get::<i64, _>("error_count") as u64,
+                scan_type: serde_json::from_str(
+                    row.get::<Option<String>, _>("scan_type")
+                        .as_deref()
+                        .unwrap_or("full"),
+                )?,
             });
         }
-        
+
         Ok(sessions)
     }
-    
+
     pub async fn insert_file_records(&self, files: &[FileRecord]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        
+
         for file in files {
             sqlx::query(
                 r#"
-                INSERT INTO file_records (path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO file_records (path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#
             )
             .bind(&file.path)
@@ -140,17 +149,168 @@ impl Database {
             .bind(&file.parent_path)
             .bind(&file.drive_letter)
             .bind(file.scan_session_id)
+            .bind(&file.content_hash)
             .execute(&mut *tx)
             .await?;
         }
-        
+
         tx.commit().await?;
         Ok(())
     }
-    
+
+    /// Get all file records for a given scan session (used for incremental comparison).
+    pub async fn get_file_records_for_session(
+        &self,
+        scan_session_id: i64,
+    ) -> Result<Vec<FileRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash
+            FROM file_records
+            WHERE scan_session_id = ?
+            "#
+        )
+        .bind(scan_session_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut records = Vec::new();
+        for row in rows {
+            records.push(FileRecord {
+                id: Some(row.get("id")),
+                path: row.get("path"),
+                name: row.get("name"),
+                size: row.get::<i64, _>("size") as u64,
+                extension: row.get("extension"),
+                category: serde_json::from_str(row.get("category"))?,
+                created_at: row.get("created_at"),
+                modified_at: row.get("modified_at"),
+                accessed_at: row.get("accessed_at"),
+                is_directory: row.get("is_directory"),
+                parent_path: row.get("parent_path"),
+                drive_letter: row.get("drive_letter"),
+                scan_session_id: row.get("scan_session_id"),
+                content_hash: row.get::<Option<String>, _>("content_hash"),
+            });
+        }
+
+        Ok(records)
+    }
+
+    /// Get the most recent completed scan session for the given drive letters.
+    pub async fn get_latest_completed_session(
+        &self,
+        drive_letters: &[String],
+    ) -> Result<Option<ScanSession>> {
+        let drives_json = serde_json::to_string(drive_letters)?;
+        let row = sqlx::query(
+            r#"
+            SELECT id, drive_letters, started_at, completed_at, status, total_files, total_directories, total_size, error_count, scan_type
+            FROM scan_sessions
+            WHERE drive_letters = ? AND status = 'completed'
+            ORDER BY started_at DESC
+            LIMIT 1
+            "#
+        )
+        .bind(drives_json)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => Ok(Some(ScanSession {
+                id: Some(r.get("id")),
+                drive_letters: serde_json::from_str(r.get("drive_letters"))?,
+                started_at: r.get("started_at"),
+                completed_at: r.get("completed_at"),
+                status: serde_json::from_str(r.get("status"))?,
+                total_files: r.get::<i64, _>("total_files") as u64,
+                total_directories: r.get::<i64, _>("total_directories") as u64,
+                total_size: r.get::<i64, _>("total_size") as u64,
+                error_count: r.get::<i64, _>("error_count") as u64,
+                scan_type: serde_json::from_str(
+                    r.get::<Option<String>, _>("scan_type")
+                        .as_deref()
+                        .unwrap_or("full"),
+                )?,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    /// Delete file records for paths not in the keep list (stale records from deleted files).
+    pub async fn delete_stale_file_records(
+        &self,
+        scan_session_id: i64,
+        paths_to_keep: &[String],
+    ) -> Result<u64> {
+        if paths_to_keep.is_empty() {
+            // Delete all records for this session
+            let result = sqlx::query("DELETE FROM file_records WHERE scan_session_id = ?")
+                .bind(scan_session_id)
+                .execute(&self.pool)
+                .await?;
+            return Ok(result.rows_affected());
+        }
+
+        // Build placeholders for the IN clause
+        let placeholders = paths_to_keep
+            .iter()
+            .map(|_| "?")
+            .collect::<Vec<_>>()
+            .join(",");
+        let query = format!(
+            "DELETE FROM file_records WHERE scan_session_id = ? AND path NOT IN ({})",
+            placeholders
+        );
+
+        let mut query_builder = sqlx::query(&query).bind(scan_session_id);
+        for path in paths_to_keep {
+            query_builder = query_builder.bind(path);
+        }
+
+        let result = query_builder.execute(&self.pool).await?;
+        Ok(result.rows_affected())
+    }
+
+    /// Get file records by path (used for rename detection).
+    pub async fn get_file_record_by_path(&self, path: &str) -> Result<Option<FileRecord>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash
+            FROM file_records
+            WHERE path = ?
+            ORDER BY scan_session_id DESC
+            LIMIT 1
+            "#
+        )
+        .bind(path)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => Ok(Some(FileRecord {
+                id: Some(r.get("id")),
+                path: r.get("path"),
+                name: r.get("name"),
+                size: r.get::<i64, _>("size") as u64,
+                extension: r.get("extension"),
+                category: serde_json::from_str(r.get("category"))?,
+                created_at: r.get("created_at"),
+                modified_at: r.get("modified_at"),
+                accessed_at: r.get("accessed_at"),
+                is_directory: r.get("is_directory"),
+                parent_path: r.get("parent_path"),
+                drive_letter: r.get("drive_letter"),
+                scan_session_id: r.get("scan_session_id"),
+                content_hash: r.get::<Option<String>, _>("content_hash"),
+            })),
+            None => Ok(None),
+        }
+    }
+
     pub async fn insert_folder_records(&self, folders: &[FolderRecord]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        
+
         for folder in folders {
             sqlx::query(
                 r#"
@@ -170,11 +330,11 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         }
-        
+
         tx.commit().await?;
         Ok(())
     }
-    
+
     pub async fn get_category_stats(&self, scan_session_id: i64) -> Result<Vec<CategoryStats>> {
         let rows = sqlx::query(
             r#"
@@ -183,23 +343,28 @@ impl Database {
             WHERE scan_session_id = ? AND is_directory = 0
             GROUP BY category
             ORDER BY total_size DESC
-            "#
+            "#,
         )
         .bind(scan_session_id)
         .fetch_all(&self.pool)
         .await?;
-        
-        let total_size: u64 = rows.iter()
+
+        let total_size: u64 = rows
+            .iter()
             .map(|r| r.get::<i64, _>("total_size") as u64)
             .sum();
-        
+
         let mut stats = Vec::new();
         for row in rows {
             let category: FileCategory = serde_json::from_str(row.get("category"))?;
             let count = row.get::<i64, _>("count") as u64;
             let size = row.get::<i64, _>("total_size") as u64;
-            let percentage = if total_size > 0 { (size as f64 / total_size as f64) * 100.0 } else { 0.0 };
-            
+            let percentage = if total_size > 0 {
+                (size as f64 / total_size as f64) * 100.0
+            } else {
+                0.0
+            };
+
             stats.push(CategoryStats {
                 category,
                 count,
@@ -207,11 +372,16 @@ impl Database {
                 percentage,
             });
         }
-        
+
         Ok(stats)
     }
-    
-    pub async fn get_large_files(&self, scan_session_id: i64, threshold: u64, limit: i64) -> Result<Vec<LargeFile>> {
+
+    pub async fn get_large_files(
+        &self,
+        scan_session_id: i64,
+        threshold: u64,
+        limit: i64,
+    ) -> Result<Vec<LargeFile>> {
         let rows = sqlx::query(
             r#"
             SELECT path, name, size, extension, category, modified_at, parent_path
@@ -219,14 +389,14 @@ impl Database {
             WHERE scan_session_id = ? AND is_directory = 0 AND size >= ?
             ORDER BY size DESC
             LIMIT ?
-            "#
+            "#,
         )
         .bind(scan_session_id)
         .bind(threshold as i64)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut files = Vec::new();
         for row in rows {
             files.push(LargeFile {
@@ -239,13 +409,13 @@ impl Database {
                 parent_path: row.get("parent_path"),
             });
         }
-        
+
         Ok(files)
     }
-    
+
     pub async fn insert_recommendations(&self, recommendations: &[Recommendation]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        
+
         for rec in recommendations {
             sqlx::query(
                 r#"
@@ -268,11 +438,11 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         }
-        
+
         tx.commit().await?;
         Ok(())
     }
-    
+
     pub async fn get_recommendations(&self, scan_session_id: i64) -> Result<Vec<Recommendation>> {
         let rows = sqlx::query(
             r#"
@@ -287,7 +457,7 @@ impl Database {
         .bind(scan_session_id)
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut recs = Vec::new();
         for row in rows {
             recs.push(Recommendation {
@@ -303,13 +473,15 @@ impl Database {
                 estimated_reclaimable: row.get::<i64, _>("estimated_reclaimable") as u64,
                 is_eligible: row.get("is_eligible"),
                 scan_session_id: row.get("scan_session_id"),
-                metadata: row.get::<Option<String>, _>("metadata").and_then(|s| serde_json::from_str(&s).ok()),
+                metadata: row
+                    .get::<Option<String>, _>("metadata")
+                    .and_then(|s| serde_json::from_str(&s).ok()),
             });
         }
-        
+
         Ok(recs)
     }
-    
+
     pub async fn create_cleanup_operation(&self, operation: &CleanupOperation) -> Result<i64> {
         let result = sqlx::query(
             r#"
@@ -327,17 +499,17 @@ impl Database {
         .bind(serde_json::to_string(&operation.method)?)
         .execute(&self.pool)
         .await?;
-        
+
         Ok(result.last_insert_rowid())
     }
-    
+
     pub async fn update_cleanup_operation(&self, operation: &CleanupOperation) -> Result<()> {
         sqlx::query(
             r#"
             UPDATE cleanup_operations
             SET completed_at = ?, status = ?, succeeded_count = ?, failed_count = ?
             WHERE id = ?
-            "#
+            "#,
         )
         .bind(operation.completed_at)
         .bind(serde_json::to_string(&operation.status)?)
@@ -346,13 +518,13 @@ impl Database {
         .bind(operation.id.unwrap())
         .execute(&self.pool)
         .await?;
-        
+
         Ok(())
     }
-    
+
     pub async fn insert_cleanup_items(&self, items: &[CleanupItem]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        
+
         for item in items {
             sqlx::query(
                 r#"
@@ -370,11 +542,11 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         }
-        
+
         tx.commit().await?;
         Ok(())
     }
-    
+
     pub async fn get_cleanup_history(&self, limit: i64) -> Result<Vec<CleanupOperation>> {
         let rows = sqlx::query(
             r#"
@@ -387,7 +559,7 @@ impl Database {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut ops = Vec::new();
         for row in rows {
             ops.push(CleanupOperation {
@@ -403,13 +575,43 @@ impl Database {
                 method: serde_json::from_str(row.get("method"))?,
             });
         }
-        
+
         Ok(ops)
     }
-    
+
+    pub async fn get_cleanup_items(&self, operation_id: i64) -> Result<Vec<CleanupItem>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, operation_id, path, name, size, status, error, original_path
+            FROM cleanup_items
+            WHERE operation_id = ?
+            ORDER BY id
+            "#,
+        )
+        .bind(operation_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(CleanupItem {
+                id: Some(row.get("id")),
+                operation_id: row.get("operation_id"),
+                path: row.get("path"),
+                name: row.get("name"),
+                size: row.get::<i64, _>("size") as u64,
+                status: serde_json::from_str(row.get("status"))?,
+                error: row.get::<Option<String>, _>("error"),
+                original_path: row.get::<Option<String>, _>("original_path"),
+            });
+        }
+
+        Ok(items)
+    }
+
     pub async fn insert_quarantine_records(&self, records: &[QuarantineRecord]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        
+
         for record in records {
             sqlx::query(
                 r#"
@@ -427,11 +629,11 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         }
-        
+
         tx.commit().await?;
         Ok(())
     }
-    
+
     pub async fn get_quarantine_records(&self, limit: i64) -> Result<Vec<QuarantineRecord>> {
         let rows = sqlx::query(
             r#"
@@ -444,7 +646,7 @@ impl Database {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut records = Vec::new();
         for row in rows {
             records.push(QuarantineRecord {
@@ -455,13 +657,47 @@ impl Database {
                 size: row.get::<i64, _>("size") as u64,
                 deleted_at: row.get("deleted_at"),
                 cleanup_operation_id: row.get("cleanup_operation_id"),
-                metadata: row.get::<Option<String>, _>("metadata").and_then(|s| serde_json::from_str(&s).ok()),
+                metadata: row
+                    .get::<Option<String>, _>("metadata")
+                    .and_then(|s| serde_json::from_str(&s).ok()),
             });
         }
-        
+
         Ok(records)
     }
-    
+
+    pub async fn get_quarantine_record_by_id(
+        &self,
+        quarantine_id: i64,
+    ) -> Result<Option<QuarantineRecord>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, original_path, quarantine_path, name, size, deleted_at, cleanup_operation_id, metadata
+            FROM quarantine_records
+            WHERE id = ?
+            "#
+        )
+        .bind(quarantine_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => Ok(Some(QuarantineRecord {
+                id: Some(r.get("id")),
+                original_path: r.get("original_path"),
+                quarantine_path: r.get("quarantine_path"),
+                name: r.get("name"),
+                size: r.get::<i64, _>("size") as u64,
+                deleted_at: r.get("deleted_at"),
+                cleanup_operation_id: r.get("cleanup_operation_id"),
+                metadata: r
+                    .get::<Option<String>, _>("metadata")
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+            })),
+            None => Ok(None),
+        }
+    }
+
     pub async fn get_user_settings(&self) -> Result<UserSettings> {
         let row = sqlx::query(
             r#"
@@ -474,7 +710,7 @@ impl Database {
         )
         .fetch_optional(&self.pool)
         .await?;
-        
+
         if let Some(row) = row {
             Ok(UserSettings {
                 theme: serde_json::from_str(row.get("theme"))?,
@@ -494,7 +730,7 @@ impl Database {
             Ok(UserSettings::default())
         }
     }
-    
+
     pub async fn update_user_settings(&self, settings: &UserSettings) -> Result<()> {
         sqlx::query(
             r#"
@@ -518,21 +754,33 @@ impl Database {
         .bind(settings.show_protected_files)
         .execute(&self.pool)
         .await?;
-        
+
         Ok(())
     }
-    
+
+    /// Reclaim database file space by running SQLite VACUUM. Safe, non-destructive.
+    pub async fn vacuum_database(&self) -> Result<()> {
+        sqlx::query("VACUUM").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Rebuild all indexes. Safe, non-destructive.
+    pub async fn reindex_database(&self) -> Result<()> {
+        sqlx::query("REINDEX").execute(&self.pool).await?;
+        Ok(())
+    }
+
     pub async fn fetch_expected_hashes(
         &self,
         scan_session_id: i64,
         file_paths: &[(String, RecommendationType)],
     ) -> Result<std::collections::HashMap<String, Option<String>>> {
         let paths: Vec<String> = file_paths.iter().map(|(p, _)| p.clone()).collect();
-        
+
         if paths.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        
+
         // Build placeholders for the IN clause
         let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let query = format!(
@@ -543,32 +791,35 @@ impl Database {
             "#,
             placeholders
         );
-        
+
         let mut query_builder = sqlx::query(&query).bind(scan_session_id);
         for path in &paths {
             query_builder = query_builder.bind(path);
         }
-        
+
         let rows = query_builder.fetch_all(&self.pool).await?;
-        
+
         let mut hash_map = std::collections::HashMap::new();
-        
+
         for row in rows {
             let path: String = row.get("path");
             let metadata: Option<String> = row.get("metadata");
-            
+
             let content_hash = metadata
                 .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
-                .and_then(|v| v.get("content_hash").and_then(|h| h.as_str().map(|s| s.to_string())));
-            
+                .and_then(|v| {
+                    v.get("content_hash")
+                        .and_then(|h| h.as_str().map(|s| s.to_string()))
+                });
+
             hash_map.insert(path, content_hash);
         }
-        
+
         // Ensure all requested paths are in the map (with None if not found)
         for path in paths {
             hash_map.entry(path).or_insert(None);
         }
-        
+
         Ok(hash_map)
     }
 }

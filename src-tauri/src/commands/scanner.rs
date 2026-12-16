@@ -1,19 +1,22 @@
 use crate::models::*;
-use crate::scanner::{Scanner, ProgressTracker};
+use crate::scanner::{ProgressTracker, Scanner};
 use crate::storage::Database;
+use serde_json;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
 
-static SCANNER_STATE: tokio::sync::OnceCell<Arc<tokio::sync::RwLock<Option<ScannerState>>>> = tokio::sync::OnceCell::const_new();
+static SCANNER_STATE: tokio::sync::OnceCell<Arc<tokio::sync::RwLock<Option<ScannerState>>>> =
+    tokio::sync::OnceCell::const_new();
 
 struct ScannerState {
-    cancel_tx: mpsc::UnboundedSender<()>,
-    progress_tx: mpsc::UnboundedSender<ScanProgress>,
+    scanner: Arc<Scanner>,
 }
 
 async fn get_scanner_state() -> &'static Arc<tokio::sync::RwLock<Option<ScannerState>>> {
-    SCANNER_STATE.get_or_init(|| Arc::new(tokio::sync::RwLock::new(None))).await
+    SCANNER_STATE
+        .get_or_init(async || Arc::new(tokio::sync::RwLock::new(None)))
+        .await
 }
 
 #[tauri::command]
@@ -21,18 +24,40 @@ pub async fn start_scan(
     app: AppHandle,
     db: State<'_, Arc<Database>>,
     drive_letters: Vec<String>,
+    scan_type: Option<String>,
 ) -> Result<ScanSession, String> {
+    let scan_type: ScanType = scan_type
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(ScanType::Full);
+
     let state_lock = get_scanner_state().await;
-    
+
     {
         let mut state = state_lock.write().await;
         if state.is_some() {
             return Err("Scan already in progress".to_string());
         }
     }
-    
-    let session = db.create_scan_session(&ScanSession {
-        id: None,
+
+    let session_id = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: drive_letters.clone(),
+            started_at: chrono::Utc::now().timestamp(),
+            completed_at: None,
+            status: ScanSessionStatus::Running,
+            total_files: 0,
+            total_directories: 0,
+            total_size: 0,
+            error_count: 0,
+            scan_type,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let return_session = ScanSession {
+        id: Some(session_id),
         drive_letters: drive_letters.clone(),
         started_at: chrono::Utc::now().timestamp(),
         completed_at: None,
@@ -41,90 +66,82 @@ pub async fn start_scan(
         total_directories: 0,
         total_size: 0,
         error_count: 0,
-    }).await.map_err(|e| e.to_string())?;
-    
-    let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<ScanProgress>();
-    let (cancel_tx, cancel_rx) = mpsc::unbounded_channel::<()>();
-    
-    let scanner = Scanner::new(db.inner().clone(), progress_tx);
-    let session_id = session;
-    
+        scan_type,
+    };
+
+    let (progress_tx, _progress_rx) = mpsc::unbounded_channel::<ScanProgress>();
+    let progress_tx_clone = progress_tx.clone();
+    let (scanner, _scanner_cancel_tx) = Scanner::new(db.inner().clone(), progress_tx);
+    let scanner = Arc::new(scanner);
+    let scanner_state = scanner.clone();
+
     {
         let mut state = state_lock.write().await;
-        *state = Some(ScannerState { cancel_tx, progress_tx });
+        *state = Some(ScannerState {
+            scanner: scanner_state,
+        });
     }
-    
+
     let app_handle = app.clone();
     let db_clone = db.inner().clone();
     let drive_letters_clone = drive_letters.clone();
-    
+    let scan_type_clone = scan_type;
+
+    let return_session_clone = return_session.clone();
+
     tokio::spawn(async move {
-        let mut final_session = ScanSession {
-            id: Some(session_id),
-            drive_letters: drive_letters_clone,
-            started_at: chrono::Utc::now().timestamp(),
-            completed_at: None,
-            status: ScanSessionStatus::Running,
-            total_files: 0,
-            total_directories: 0,
-            total_size: 0,
-            error_count: 0,
-        };
-        
-        let progress_tracker = ProgressTracker::new(progress_tx.clone());
+        let mut final_session = return_session_clone;
+        let progress_tracker = ProgressTracker::new(progress_tx_clone);
         progress_tracker.start_periodic_updates().await;
-        
-        let mut cancel_rx = cancel_rx;
-        
-        tokio::select! {
-            result = scanner.scan_drives(drive_letters_clone, session_id) => {
-                match result {
-                    Ok(session) => {
-                        final_session = session;
-                        let _ = app_handle.emit("scan-progress", ScanProgress {
-                            stage: ScanStage::Completed,
-                            current_path: String::new(),
-                            files_scanned: final_session.total_files,
-                            directories_scanned: final_session.total_directories,
-                            total_size: final_session.total_size,
-                            errors: final_session.error_count,
-                            start_time: final_session.started_at,
-                            estimated_time_remaining: None,
-                        });
-                        let _ = app_handle.emit("scan-completed", final_session.clone());
-                    }
-                    Err(e) => {
-                        final_session.status = ScanSessionStatus::Failed;
-                        final_session.completed_at = Some(chrono::Utc::now().timestamp());
-                        let _ = app_handle.emit("scan-error", e.to_string());
-                    }
-                }
+
+        // Cancellation is driven externally via cancel_scan() -> scanner.cancel(),
+        // which sets is_cancelled; scan_drives observes it and returns early.
+        let result = scanner
+            .scan_drives(drive_letters_clone, session_id, scan_type_clone)
+            .await;
+        match result {
+            Ok(session) => {
+                final_session = session;
+                let _ = app_handle.emit(
+                    "scan-progress",
+                    ScanProgress {
+                        stage: ScanStage::Completed,
+                        current_path: String::new(),
+                        files_scanned: final_session.total_files,
+                        directories_scanned: final_session.total_directories,
+                        total_size: final_session.total_size,
+                        errors: final_session.error_count,
+                        start_time: final_session.started_at,
+                        estimated_time_remaining: None,
+                    },
+                );
+                let _ = app_handle.emit("scan-completed", final_session.clone());
             }
-            _ = cancel_rx.recv() => {
-                final_session.status = ScanSessionStatus::Cancelled;
+            Err(e) => {
+                final_session.status = ScanSessionStatus::Failed;
                 final_session.completed_at = Some(chrono::Utc::now().timestamp());
-                let _ = app_handle.emit("scan-cancelled", ());
+                let _ = app_handle.emit("scan-error", e.to_string());
             }
         }
-        
+
         let _ = db_clone.update_scan_session(&final_session).await;
-        
+
         {
             let mut state = state_lock.write().await;
             *state = None;
         }
     });
-    
-    Ok(final_session)
+
+    Ok(return_session)
 }
 
 #[tauri::command]
 pub async fn cancel_scan() -> Result<(), String> {
     let state_lock = get_scanner_state().await;
-    
+
     let mut state = state_lock.write().await;
     if let Some(scanner_state) = state.take() {
-        let _ = scanner_state.cancel_tx.send(());
+        scanner_state.scanner.cancel().await;
         Ok(())
     } else {
         Err("No scan in progress".to_string())

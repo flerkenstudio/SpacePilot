@@ -20,7 +20,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
         className={`bg-white dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm ${paddingClasses[padding]} ${hover ? 'hover:shadow-md hover:border-surface-300 dark:hover:border-surface-600 transition-shadow duration-200' : ''} ${className}`}
         {...props}
       >
-        {children}
+        <span>{children}</span>
       </div>
     );
   }
@@ -31,7 +31,7 @@ Card.displayName = 'Card';
 export const CardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   ({ className = '', children, ...props }, ref) => (
     <div ref={ref} className={`mb-4 ${className}`} {...props}>
-      {children}
+      <span>{children}</span>
     </div>
   )
 );
@@ -61,7 +61,7 @@ CardDescription.displayName = 'CardDescription';
 export const CardContent = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   ({ className = '', children, ...props }, ref) => (
     <div ref={ref} className={className} {...props}>
-      {children}
+      <span>{children}</span>
     </div>
   )
 );
@@ -71,7 +71,7 @@ CardContent.displayName = 'CardContent';
 export const CardFooter = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   ({ className = '', children, ...props }, ref) => (
     <div ref={ref} className={`mt-4 pt-4 border-t border-surface-200 dark:border-surface-700 flex items-center gap-2 ${className}`} {...props}>
-      {children}
+      <span>{children}</span>
     </div>
   )
 );
