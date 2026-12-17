@@ -229,12 +229,55 @@ Installers are gitignored build artifacts (`src-tauri/target/`); they are attach
 
 ---
 
-## 15. Release Metadata
+## 15. Independent Re-verification (OpenCode, 2026-12-17)
 
-- Commit hash: `23ef05b`
+All automated checks were independently re-run and confirmed PASS:
+
+| Check | Result | Details |
+|-------|--------|---------|
+| `npm ci` | PASS | 482 packages, lockfile intact |
+| `npx tsc --noEmit` | PASS | 0 errors (strict mode) |
+| `npm run lint` | PASS | 0 errors, 0 warnings |
+| `npm test` | PASS | 9 files / 128 tests, 0 failed |
+| `npm run build` | PASS | `dist/` produced |
+| `cargo fmt --check` | PASS | Clean |
+| `cargo check` | PASS | exit 0 |
+| `cargo test` | PASS | 94 tests, 0 failed |
+| `cargo clippy` | PASS | exit 0 (warnings only) |
+| `cargo build --release` | PASS | exit 0 |
+| `cargo check --target x86_64-pc-windows-msvc` | PASS | exit 0 |
+| Windows MSI (1.0.1) | VERIFIED | 6,496,256 bytes, hash matches SHA256SUMS.txt |
+| Windows NSIS (1.0.1) | VERIFIED | 4,614,037 bytes, hash matches SHA256SUMS.txt |
+| `docs/screenshots/dashboard.png` | VERIFIED | Valid PNG (66,573 bytes) |
+
+No product code changes were required. The limitation to stable publication is environmental (no Windows host with GUI/WebView2 available), not a code defect.
+
+## 16. Stable-Release Decision (Case C)
+
+Per release policy, v1.0.1 remains a **pre-release**. It is NOT promoted to stable because the following critical requirements cannot be completed in the current environment:
+
+| Requirement | Status | Blocker |
+|-------------|--------|---------|
+| Windows GUI runtime verification | BLOCKED | WSL2 has no Windows GUI / WebView2; no Windows host available |
+| Windows installer installation & launch test | NOT RUN | No Windows host available to execute installers |
+| Windows integration tests (safety/scanner/cleanup/analyzer/database) | NOT RUN | Windows host subject to Code Integrity policy; no Windows runtime access |
+| Seven genuine application screenshots | BLOCKED | Require a Windows host with the app running; only `dashboard.png` captured |
+| Installer code signing | NOT CONFIGURED | `certificateThumbprint: null`; installers unsigned |
+
+**What is needed for stable promotion:**
+1. A Windows host without Code Integrity restrictions to install, launch, and test the MSI/NSIS installers.
+2. Execution of the Windows integration test suites on that host.
+3. Capture of the 7 missing genuine screenshots from the running application.
+4. Code signing of installers (Authenticode certificate) to avoid Smart App Control warnings.
+
+Until these are completed, v1.0.1 remains a pre-release and is intentionally not promoted to stable. No existing tag or release is modified, rewritten, or force-pushed.
+
+## 17. Release Metadata
+
+- Commit hash: `57490e2` (master); `v1.0.1` tag points to `3763101`
 - Version tag: `v1.0.1`
 - GitHub release URL: `https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.0.1`
-- Release type: pre-release (GUI/runtime verification incomplete)
+- Release type: pre-release (GUI/runtime verification incomplete; NOT promoted to stable)
 - Published assets:
   - `SpacePilot_1.0.1_x64_en-US.msi`
   - `SpacePilot_1.0.1_x64-setup.exe`
