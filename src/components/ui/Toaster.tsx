@@ -18,25 +18,25 @@ const ToastContext = createContext<ToastContextType | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  
+
   const toast = useCallback((newToast: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).substring(2, 9);
     const toastWithId = { ...newToast, id };
     setToasts(prev => [...prev, toastWithId]);
-    
+
     if (newToast.duration !== 0) {
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
       }, newToast.duration || 5000);
     }
-    
+
     return id;
   }, []);
-  
+
   const dismiss = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
-  
+
   return (
     <ToastContext.Provider value={{ toast, dismiss }}>
       {children}
@@ -55,20 +55,33 @@ export function useToast() {
 
 function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: string) => void }) {
   if (toasts.length === 0) return null;
-  
+
   const icons = {
-    success: <CheckCircle className="w-5 h-5 text-green-500" />,
-    error: <AlertCircle className="w-5 h-5 text-red-500" />,
-    warning: <AlertTriangle className="w-5 h-5 text-yellow-500" />,
-    info: <Info className="w-5 h-5 text-blue-500" />,
+    success: <CheckCircle className="w-5 h-5 text-success-600" />,
+    error: <AlertCircle className="w-5 h-5 text-error-600" />,
+    warning: <AlertTriangle className="w-5 h-5 text-warning-600" />,
+    info: <Info className="w-5 h-5 text-primary-600" />,
   };
-  
+
+  const bgMap = {
+    success: 'bg-success-bg border border-success-bg/20',
+    error: 'bg-error-bg border border-error-bg/20',
+    warning: 'bg-warning-bg border border-warning-bg/20',
+    info: 'bg-primary-100 dark:bg-primary-900/30 border border-primary-200 dark:border-primary-800',
+  };
+  const textMap = {
+    success: 'text-success-text dark:text-success-text',
+    error: 'text-error-text dark:text-error-text',
+    warning: 'text-warning-text dark:text-warning-text',
+    info: 'text-primary-900 dark:text-primary-100',
+  };
+
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-1rem)] pointer-events-none">
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className="pointer-events-auto bg-white dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 shadow-lg p-4 flex items-start gap-3 animate-slide-up"
+          className={`pointer-events-auto rounded-lg border shadow-lg p-4 flex items-start gap-3 animate-slide-up ${bgMap[toast.type]} ${textMap[toast.type]}`}
           role="alert"
         >
           {icons[toast.type]}

@@ -18,7 +18,7 @@ describe('Input', () => {
   it('applies error styles when error is provided', () => {
     render(<Input label="Email" error="Invalid email" />);
     const input = screen.getByLabelText('Email');
-    expect(input).toHaveClass('border-red-500');
+    expect(input).toHaveClass('sp-input border-error-500');
     expect(screen.getByText('Invalid email')).toBeInTheDocument();
   });
 
@@ -55,12 +55,7 @@ describe('Input', () => {
   it('applies correct classes for styling', () => {
     render(<Input label="Email" />);
     const input = screen.getByLabelText('Email');
-    expect(input).toHaveClass('w-full');
-    expect(input).toHaveClass('rounded-lg');
-    expect(input).toHaveClass('border');
-    expect(input).toHaveClass('focus:ring-2');
-    expect(input).toHaveClass('focus:ring-primary-500');
-    expect(input).toHaveClass('focus:border-transparent');
+    expect(input).toHaveClass('sp-input');
   });
 
   it('handles different input types', () => {
@@ -82,7 +77,7 @@ describe('Textarea', () => {
   it('applies error styles when error is provided', () => {
     render(<Textarea label="Description" error="Too short" />);
     const textarea = screen.getByLabelText('Description');
-    expect(textarea).toHaveClass('border-red-500');
+    expect(textarea).toHaveClass('sp-input border-error-500');
     expect(screen.getByText('Too short')).toBeInTheDocument();
   });
 
@@ -101,13 +96,7 @@ describe('Textarea', () => {
   it('applies correct classes for styling', () => {
     render(<Textarea label="Description" />);
     const textarea = screen.getByLabelText('Description');
-    expect(textarea).toHaveClass('w-full');
-    expect(textarea).toHaveClass('rounded-lg');
-    expect(textarea).toHaveClass('border');
-    expect(textarea).toHaveClass('focus:ring-2');
-    expect(textarea).toHaveClass('focus:ring-primary-500');
-    expect(textarea).toHaveClass('focus:border-transparent');
-    expect(textarea).toHaveClass('resize-y');
+    expect(textarea).toHaveClass('sp-input resize-y');
   });
 
   it('handles disabled state', () => {

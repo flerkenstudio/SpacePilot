@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { 
-  Folder, 
-  File, 
-  ChevronRight, 
+import {
+  Folder,
+  File,
+  ChevronRight,
   ChevronDown,
   Download,
   PieChart,
@@ -17,24 +17,22 @@ import { Progress } from '@/components/ui/Progress';
 import { analyzerApi, drivesApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { CategoryStats, Drive, FolderNode, ExtensionStat } from '@/types';
-import './DriveAnalysis.css';
 
 type AnalysisTab = 'overview' | 'folders' | 'extensions' | 'large-files';
-type BadgeVariant = 'default' | 'green' | 'yellow' | 'red' | 'blue' | 'purple' | 'gray';
 
 export default function DriveAnalysis() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const driveLetter = searchParams.get('drive') || 'C';
-  
-  const { 
-    current_session, 
-    category_stats, 
+
+  const {
+    current_session,
+    category_stats,
     setCategoryStats,
-    large_files, 
+    large_files,
     setLargeFiles,
   } = useStore();
-  
+
   const [folderTree, setFolderTree] = useState<FolderNode[]>([]);
   const [extensionStats, setExtensionStats] = useState<ExtensionStat[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
@@ -43,14 +41,14 @@ export default function DriveAnalysis() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AnalysisTab>('overview');
   const [drive, setDrive] = useState<Drive | null>(null);
-  
+
   useEffect(() => {
     loadDriveInfo();
     if (current_session) {
       loadAnalysis();
     }
   }, [current_session, driveLetter]);
-  
+
   const loadDriveInfo = async () => {
     try {
       const driveInfo = await drivesApi.getDriveInfo(driveLetter);
@@ -59,10 +57,10 @@ export default function DriveAnalysis() {
       setError(`Failed to load drive info: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
-  
+
   const loadAnalysis = async () => {
     if (!current_session) return;
-    
+
     setLoading(true);
     setError(null);
     try {
@@ -72,7 +70,7 @@ export default function DriveAnalysis() {
         analyzerApi.getFolderTree(current_session.id!, driveLetter, 3),
         analyzerApi.getExtensionStats(current_session.id!, driveLetter),
       ]);
-      
+
       setCategoryStats(stats);
       setLargeFiles(large);
       setFolderTree(folders);
@@ -83,9 +81,9 @@ export default function DriveAnalysis() {
       setLoading(false);
     }
   };
-  
+
   const toggleFolder = (path: string) => {
-    setExpandedFolders(prev => {
+    setExpandedFolders((prev) => {
       const next = new Set(prev);
       if (next.has(path)) {
         next.delete(path);
@@ -95,22 +93,25 @@ export default function DriveAnalysis() {
       return next;
     });
   };
-  
+
   const renderFolderNode = (node: FolderNode, depth = 0) => {
     const isExpanded = expandedFolders.has(node.path);
     const hasChildren = node.children.length > 0;
-    
+
     return (
       <div key={node.path} className="folder-node">
-        <div 
+        <div
           className="folder-row"
           style={{ paddingLeft: `${depth * 1.5 + 1}rem` }}
-          onClick={() => hasChildren ? toggleFolder(node.path) : setSelectedFolder(node.path)}
+          onClick={() => (hasChildren ? toggleFolder(node.path) : setSelectedFolder(node.path))}
         >
           {hasChildren && (
-            <button 
+            <button
               className="folder-toggle p-1"
-              onClick={(e) => { e.stopPropagation(); toggleFolder(node.path); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFolder(node.path);
+              }}
               aria-expanded={isExpanded}
               aria-label={isExpanded ? 'Collapse' : 'Expand'}
             >
@@ -118,7 +119,7 @@ export default function DriveAnalysis() {
             </button>
           )}
           {!hasChildren && <span className="w-8" />}
-          <Folder className="w-4 h-4 text-blue-500 flex-shrink-0" />
+          <Folder className="w-4 h-4 text-primary-600 flex-shrink-0" />
           <span className="folder-name truncate flex-1">{node.name || driveLetter + ':\\'}</span>
           <span className="folder-size font-mono text-sm text-surface-500 dark:text-surface-400">
             {formatBytes(node.size)}
@@ -129,13 +130,13 @@ export default function DriveAnalysis() {
         </div>
         {isExpanded && hasChildren && (
           <div className="folder-children">
-            {node.children.map(child => renderFolderNode(child, depth + 1))}
+            {node.children.map((child) => renderFolderNode(child, depth + 1))}
           </div>
         )}
       </div>
     );
   };
-  
+
   const formatBytes = (bytes: number): string => {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -143,9 +144,9 @@ export default function DriveAnalysis() {
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
-  
-  const getCategoryColor = (category: string): BadgeVariant => {
-    const colors: Record<string, BadgeVariant> = {
+
+  const getCategoryColor = (category: string) => {
+    const colors: Record<string, string> = {
       images: 'blue',
       videos: 'purple',
       audio: 'green',
@@ -159,87 +160,97 @@ export default function DriveAnalysis() {
     };
     return colors[category] || 'gray';
   };
-  
+
   if (!current_session) {
     return (
-      <div className="drive-analysis flex flex-col items-center justify-center h-full p-8 text-center">
+      <div className="flex flex-col items-center justify-center h-full p-8 text-center">
         <HardDrive className="w-16 h-16 text-surface-300 dark:text-surface-600 mb-4" />
         <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">No Active Scan</h2>
-        <p className="text-surface-500 dark:text-surface-400 mb-6">Start a scan from the Dashboard to analyze this drive</p>
+        <p className="text-surface-500 dark:text-surface-400 mb-6">
+          Start a scan from the Dashboard to analyze this drive
+        </p>
         <Button onClick={() => navigate('/')} icon={<ChevronRight className="w-4 h-4" />}>
           Back to Dashboard
         </Button>
       </div>
     );
   }
-  
+
   return (
-    <div className="drive-analysis">
-      <div className="mb-6">
-        <div className="flex flex-wrap items-center gap-4 mb-4">
-          <div className="flex items-center gap-3 p-4 bg-white dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700">
-            <div className="p-3 bg-primary-100 dark:bg-primary-900/30 rounded-lg">
-              <HardDrive className="w-8 h-8 text-primary-600 dark:text-primary-400" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100">{driveLetter}:</h1>
-              <p className="text-sm text-surface-500 dark:text-surface-400">{drive?.label || 'Local Disk'}</p>
+    <div className="drive-analysis space-y-6">
+      <div className="sp-page-header">
+        <h1 className="sp-page-title">Drive Analysis</h1>
+        <p className="sp-page-description">
+          {driveLetter}:{drive?.label || 'Local Disk'}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <div className="flex items-center gap-3 p-4 rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900">
+          <div className="p-3 rounded-lg bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center">
+            <HardDrive className="w-8 h-8 text-primary-600 dark:text-primary-400" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100">{driveLetter}:</h1>
+            <p className="text-sm text-surface-500 dark:text-surface-400">
+              {drive?.label || 'Local Disk'}
+            </p>
+          </div>
+        </div>
+
+        {drive && (
+          <div className="flex-1 min-w-[200px]">
+            <Progress
+              value={drive.used_space}
+              max={drive.total_space}
+              showLabel
+              size="md"
+            >
+              {((drive.used_space / drive.total_space) * 100).toFixed(1)}% used
+            </Progress>
+            <div className="flex gap-4 text-sm text-surface-500 dark:text-surface-400 mt-1">
+              <span>{formatBytes(drive.used_space)} / {formatBytes(drive.total_space)}</span>
+              <span>{formatBytes(drive.free_space)} free</span>
             </div>
           </div>
-          
-          {drive && (
-            <div className="flex-1 min-w-[200px]">
-              <Progress 
-                value={drive.used_space} 
-                max={drive.total_space} 
-                showLabel 
-                size="md"
-              />
-              <div className="flex gap-4 text-sm text-surface-500 dark:text-surface-400 mt-1">
-                <span>{formatBytes(drive.used_space)} / {formatBytes(drive.total_space)}</span>
-                <span>{formatBytes(drive.free_space)} free</span>
-              </div>
-            </div>
-          )}
-        </div>
-        
-        <div className="flex gap-2 border-b border-surface-200 dark:border-surface-700">
-          {([
-            { id: 'overview', label: 'Overview', icon: PieChart },
-            { id: 'folders', label: 'Folders', icon: Folder },
-            { id: 'extensions', label: 'Extensions', icon: File },
-            { id: 'large-files', label: 'Large Files', icon: Download },
-          ] as const).map(tab => (
+        )}
+      </div>
+
+      <div className="flex gap-2 border-b border-surface-200 dark:border-surface-700 pb-2">
+        {[
+          { id: 'overview', label: 'Overview', icon: PieChart },
+          { id: 'folders', label: 'Folders', icon: Folder },
+          { id: 'extensions', label: 'Extensions', icon: File },
+          { id: 'large-files', label: 'Large Files', icon: Download },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`tab-btn px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === tab.id 
-                  ? 'border-primary-600 text-primary-600' 
-                  : 'border-transparent text-surface-500 hover:text-surface-700 dark:hover:text-surface-300'
-              }`}
+              onClick={() => setActiveTab(tab.id as AnalysisTab)}
+              className={`tab-btn px-4 py-2 text-sm font-medium border-b-2 transition-colors ${ activeTab === tab.id ? 'border-primary-600 text-primary-600' : 'border-transparent text-surface-500 hover:text-surface-700 dark:hover:text-surface-300' }`}
             >
-              <tab.icon className="w-4 h-4 inline mr-1" />
+              <Icon className="w-4 h-4 inline mr-1" />
               {tab.label}
             </button>
-          ))}
-        </div>
+          );
+})}
       </div>
 
       {error && (
-        <div role="alert" className="mb-6 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <span className="text-sm text-red-800 dark:text-red-200">{error}</span>
-          </div>
-          <Button variant="ghost" size="sm" onClick={loadAnalysis}>Retry</Button>
+        <div className="sp-alert sp-alert-error">
+          <AlertTriangle className="w-5 h-5 sp-alert-icon" />
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={loadAnalysis}>
+            Retry
+          </Button>
         </div>
       )}
-      
+
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {category_stats.map(stat => (
+          <div className="sp-grid-4">
+            {category_stats.map((stat) => (
               <Card key={stat.category} className="text-center">
                 <CardContent className="py-6">
                   <div className="text-3xl font-bold text-surface-900 dark:text-surface-100 mb-1">
@@ -258,7 +269,7 @@ export default function DriveAnalysis() {
               </Card>
             ))}
           </div>
-          
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
               <CardHeader>
@@ -267,19 +278,25 @@ export default function DriveAnalysis() {
               <CardContent>
                 <div className="space-y-3">
                   {category_stats
+                    .slice()
                     .sort((a: CategoryStats, b: CategoryStats) => b.total_size - a.total_size)
-                    .map(stat => (
+                    .map((stat) => (
                       <div key={stat.category} className="flex items-center gap-3">
-                        <Badge 
-                          variant={getCategoryColor(stat.category) as any} 
+                        <Badge
+                          variant={getCategoryColor(stat.category) as any}
                           className="w-24 text-center text-xs"
                         >
                           {stat.category}
                         </Badge>
-                        <Progress 
-                          value={stat.total_size} 
-                          max={category_stats.reduce((sum: number, s: CategoryStats) => sum + s.total_size, 0)} 
-                          showLabel 
+                        <Progress
+                          value={stat.total_size}
+                          max={
+                            category_stats.reduce(
+                              (sum: number, s: CategoryStats) => sum + s.total_size,
+                              0,
+                            )
+                          }
+                          showLabel
                           size="sm"
                           variant={getCategoryColor(stat.category) as any}
                         />
@@ -288,7 +305,7 @@ export default function DriveAnalysis() {
                 </div>
               </CardContent>
             </Card>
-            
+
             <Card>
               <CardHeader>
                 <CardTitle>Top Extensions</CardTitle>
@@ -297,13 +314,15 @@ export default function DriveAnalysis() {
                 <div className="space-y-2 max-h-96 overflow-y-auto">
                   {extensionStats.slice(0, 15).map((stat, index) => (
                     <div key={stat.extension} className="flex items-center gap-3">
-                      <span className="w-6 text-right text-sm text-surface-500 dark:text-surface-400">{index + 1}.</span>
+                      <span className="w-6 text-right text-sm text-surface-500 dark:text-surface-400">
+                        {index + 1}.
+                      </span>
                       <span className="font-mono text-sm bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded min-w-[80px]">
                         .{stat.extension || '(none)'}
                       </span>
-                      <Progress 
-                        value={stat.total_size} 
-                        max={extensionStats[0]?.total_size || 1} 
+                      <Progress
+                        value={stat.total_size}
+                        max={extensionStats[0]?.total_size || 1}
                         size="sm"
                       />
                       <span className="text-sm text-surface-500 dark:text-surface-400 w-24 text-right">
@@ -320,7 +339,7 @@ export default function DriveAnalysis() {
           </div>
         </div>
       )}
-      
+
       {activeTab === 'folders' && (
         <Card>
           <CardHeader>
@@ -333,21 +352,25 @@ export default function DriveAnalysis() {
                 <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent" />
               </div>
             ) : folderTree.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">No folder data available for this drive</p>
+              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
+                No folder data available for this drive
+              </p>
             ) : (
               <div className="folder-tree max-h-[600px] overflow-y-auto">
-                {folderTree.map(node => renderFolderNode(node))}
+                {folderTree.map((node) => renderFolderNode(node))}
               </div>
             )}
             {selectedFolder && (
               <div className="mt-4 p-4 bg-primary-50 dark:bg-primary-900/20 rounded-lg border border-primary-200 dark:border-primary-800">
-                <p className="font-medium">Selected: <span className="font-mono text-sm">{selectedFolder}</span></p>
+                <p className="font-medium">
+                  Selected: <span className="font-mono text-sm">{selectedFolder}</span>
+                </p>
               </div>
             )}
           </CardContent>
         </Card>
       )}
-      
+
       {activeTab === 'extensions' && (
         <Card>
           <CardHeader>
@@ -355,32 +378,40 @@ export default function DriveAnalysis() {
           </CardHeader>
           <CardContent>
             {extensionStats.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">No extension statistics available</p>
+              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
+                No extension statistics available
+              </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="sp-table">
                   <thead>
-                    <tr className="border-b border-surface-200 dark:border-surface-700">
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">#</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Extension</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Files</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Total Size</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Distribution</th>
+                    <tr>
+                      <th className="sp-table-th">#</th>
+                      <th className="sp-table-th">Extension</th>
+                      <th className="sp-table-th">Files</th>
+                      <th className="sp-table-th">Total Size</th>
+                      <th className="sp-table-th">Distribution</th>
                     </tr>
                   </thead>
                   <tbody>
                     {extensionStats.slice(0, 50).map((stat, index) => (
-                      <tr key={stat.extension} className="border-b border-surface-100 dark:border-surface-800">
-                        <td className="p-3 text-sm text-surface-500 dark:text-surface-400">{index + 1}</td>
-                        <td className="p-3 font-mono text-sm bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded inline-block">
-                          .{stat.extension || '(none)'}
+                      <tr key={stat.extension} className="sp-table-row">
+                        <td className="sp-table-cell text-sm text-surface-500 dark:text-surface-400">
+                          {index + 1}
                         </td>
-                        <td className="p-3 text-sm">{stat.count.toLocaleString()}</td>
-                        <td className="p-3 text-sm font-mono">{formatBytes(stat.total_size)}</td>
-                        <td className="p-3">
-                          <Progress 
-                            value={stat.total_size} 
-                            max={extensionStats[0]?.total_size || 1} 
+                        <td className="sp-table-cell">
+                          <span className="font-mono text-sm bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded inline-block">
+                            .{stat.extension || '(none)'}
+                          </span>
+                        </td>
+                        <td className="sp-table-cell text-sm">{stat.count.toLocaleString()}</td>
+                        <td className="sp-table-cell text-sm font-mono">
+                          {formatBytes(stat.total_size)}
+                        </td>
+                        <td className="sp-table-cell">
+                          <Progress
+                            value={stat.total_size}
+                            max={extensionStats[0]?.total_size || 1}
                             size="sm"
                           />
                         </td>
@@ -393,7 +424,7 @@ export default function DriveAnalysis() {
           </CardContent>
         </Card>
       )}
-      
+
       {activeTab === 'large-files' && (
         <Card>
           <CardHeader>
@@ -406,38 +437,48 @@ export default function DriveAnalysis() {
                 <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent" />
               </div>
             ) : large_files.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">No large files found</p>
+              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
+                No large files found
+              </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="sp-table">
                   <thead>
-                    <tr className="border-b border-surface-200 dark:border-surface-700">
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">#</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">File</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Size</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Type</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Modified</th>
-                      <th className="text-left p-3 font-medium text-surface-500 dark:text-surface-400">Location</th>
+                    <tr>
+                      <th className="sp-table-th">#</th>
+                      <th className="sp-table-th">File</th>
+                      <th className="sp-table-th">Size</th>
+                      <th className="sp-table-th">Type</th>
+                      <th className="sp-table-th">Modified</th>
+                      <th className="sp-table-th">Location</th>
                     </tr>
                   </thead>
                   <tbody>
                     {large_files.map((file, index) => (
-                      <tr key={file.path} className="border-b border-surface-100 dark:border-surface-800 hover:bg-surface-50 dark:hover:bg-surface-800/50">
-                        <td className="p-3 text-sm text-surface-500 dark:text-surface-400">{index + 1}</td>
-                        <td className="p-3">
+                      <tr key={file.path} className="sp-table-row">
+                        <td className="sp-table-cell text-sm text-surface-500 dark:text-surface-400">
+                          {index + 1}
+                        </td>
+                        <td className="sp-table-cell">
                           <div className="flex items-center gap-2">
                             <File className="w-4 h-4 text-surface-400" />
-                            <span className="truncate max-w-[200px] font-mono text-sm">{file.name}</span>
+                            <span className="truncate max-w-[200px] font-mono text-sm">
+                              {file.name}
+                            </span>
                           </div>
                         </td>
-                        <td className="p-3 font-mono text-sm font-medium">{formatBytes(file.size)}</td>
-                        <td className="p-3">
-                          <Badge variant="gray" className="text-xs">{file.extension.toUpperCase()}</Badge>
+                        <td className="sp-table-cell font-mono text-sm font-medium">
+                          {formatBytes(file.size)}
                         </td>
-                        <td className="p-3 text-sm text-surface-500 dark:text-surface-400">
+                        <td className="sp-table-cell">
+                          <Badge variant="gray" className="text-xs">
+                            {file.extension.toUpperCase()}
+                          </Badge>
+                        </td>
+                        <td className="sp-table-cell text-sm text-surface-500 dark:text-surface-400">
                           {new Date(file.modified_at * 1000).toLocaleDateString()}
                         </td>
-                        <td className="p-3 text-sm text-surface-500 dark:text-surface-400 truncate max-w-[200px]">
+                        <td className="sp-table-cell text-sm text-surface-500 dark:text-surface-400 truncate max-w-[200px]">
                           {file.parent_path}
                         </td>
                       </tr>

@@ -16,25 +16,16 @@ describe('Card', () => {
 
   it('applies padding variants correctly', () => {
     const { rerender } = render(<Card padding="none">No padding</Card>);
-    expect(screen.getByText('No padding').parentElement).not.toHaveClass('p-4');
-    expect(screen.getByText('No padding').parentElement).not.toHaveClass('p-6');
-    expect(screen.getByText('No padding').parentElement).not.toHaveClass('p-8');
+    expect(screen.getByText('No padding').parentElement).not.toHaveClass('sp-card-padded');
 
     rerender(<Card padding="sm">Small padding</Card>);
-    expect(screen.getByText('Small padding').parentElement).toHaveClass('p-4');
+    expect(screen.getByText('Small padding').parentElement).toHaveClass('sp-card-padded');
 
     rerender(<Card padding="md">Medium padding</Card>);
-    expect(screen.getByText('Medium padding').parentElement).toHaveClass('p-6');
+    expect(screen.getByText('Medium padding').parentElement).toHaveClass('sp-card-padded');
 
     rerender(<Card padding="lg">Large padding</Card>);
-    expect(screen.getByText('Large padding').parentElement).toHaveClass('p-8');
-  });
-
-  it('applies dark mode styles correctly', () => {
-    render(<Card>Dark mode card</Card>);
-    const card = screen.getByText('Dark mode card').parentElement;
-    expect(card).toHaveClass('dark:bg-surface-900');
-    expect(card).toHaveClass('dark:border-surface-700');
+    expect(screen.getByText('Large padding').parentElement).toHaveClass('sp-card-padded');
   });
 });
 
@@ -54,7 +45,7 @@ describe('CardHeader', () => {
         <CardHeader>Header</CardHeader>
       </Card>
     );
-    expect(screen.getByText('Header').parentElement).toHaveClass('mb-4');
+    expect(screen.getByText('Header').parentElement).toHaveClass('mb-6');
   });
 });
 
@@ -68,7 +59,7 @@ describe('CardTitle', () => {
       </Card>
     );
     const title = screen.getByText('Card Title');
-    expect(title).toHaveClass('text-lg');
+    expect(title).toHaveClass('text-xl');
     expect(title).toHaveClass('font-semibold');
     expect(title).toHaveClass('text-surface-900');
   });
@@ -111,9 +102,7 @@ describe('CardFooter', () => {
       </Card>
     );
     const footer = screen.getByText('Footer content').parentElement;
-    expect(footer).toHaveClass('mt-4');
-    expect(footer).toHaveClass('pt-4');
-    expect(footer).toHaveClass('border-t');
+    expect(footer).toHaveClass('mt-6');
     expect(footer).toHaveClass('flex');
     expect(footer).toHaveClass('items-center');
     expect(footer).toHaveClass('gap-2');

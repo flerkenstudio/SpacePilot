@@ -58,13 +58,7 @@ describe('Select', () => {
   it('applies correct classes for styling', () => {
     render(<Select label="Choose option" options={options} />);
     const select = screen.getByLabelText('Choose option');
-    expect(select).toHaveClass('w-full');
-    expect(select).toHaveClass('rounded-lg');
-    expect(select).toHaveClass('border');
-    expect(select).toHaveClass('focus:ring-2');
-    expect(select).toHaveClass('focus:ring-primary-500');
-    expect(select).toHaveClass('focus:border-transparent');
-    expect(select).toHaveClass('appearance-none');
+    expect(select).toHaveClass('sp-select');
   });
 
   it('handles disabled state', () => {

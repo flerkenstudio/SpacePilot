@@ -10,7 +10,7 @@ use crate::commands::{
     analyzer as cmd_analyzer, cleaner, drives, history, recommendations, scanner as cmd_scanner,
     settings,
 };
-use crate::storage::initialize_database;
+use crate::storage::{initialize_database, Database};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -28,7 +28,7 @@ pub fn run() {
                     .expect("Failed to initialize database")
             });
 
-            app.manage(Arc::new(db));
+            app.manage(Arc::new(Database::new(db)));
 
             Ok(())
         })

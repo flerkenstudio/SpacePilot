@@ -11,37 +11,37 @@ describe('Button', () => {
   it('applies primary variant by default', () => {
     render(<Button>Primary</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('bg-primary-600');
+    expect(button).toHaveClass('sp-btn sp-btn-primary');
   });
 
   it('applies secondary variant correctly', () => {
     render(<Button variant="secondary">Secondary</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('bg-surface-100');
+    expect(button).toHaveClass('sp-btn sp-btn-secondary');
   });
 
   it('applies danger variant correctly', () => {
     render(<Button variant="danger">Delete</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('bg-red-600');
+    expect(button).toHaveClass('sp-btn sp-btn-danger');
   });
 
   it('applies ghost variant correctly', () => {
     render(<Button variant="ghost">Ghost</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('bg-transparent');
+    expect(button).toHaveClass('sp-btn sp-btn-ghost');
   });
 
   it('applies small size correctly', () => {
     render(<Button size="sm">Small</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('px-3 py-1.5 text-sm');
+    expect(button).toHaveClass('sp-btn-sm');
   });
 
   it('applies large size correctly', () => {
     render(<Button size="lg">Large</Button>);
     const button = screen.getByRole('button');
-    expect(button).toHaveClass('px-6 py-3 text-base');
+    expect(button).toHaveClass('sp-btn-lg');
   });
 
   it('shows loading spinner when loading', () => {

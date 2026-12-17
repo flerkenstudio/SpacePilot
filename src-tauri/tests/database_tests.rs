@@ -1,4 +1,3 @@
-#![cfg(target_os = "windows")]
 // Database Integration Tests
 // Tests for the database layer and migrations
 
@@ -661,4 +660,274 @@ async fn test_wal_mode_enabled() {
 
     let journal_mode: String = row.get(0);
     assert_eq!(journal_mode.to_uppercase(), "WAL");
+}
+
+// --- Regression tests for the Tauri managed database state bug ---
+//
+// Root cause (see docs/DATABASE_STATE_ROOT_CAUSE.md): src-tauri/src/lib.rs originally
+// registered `app.manage(Arc::new(db))` where `db` was a raw `SqlitePool`. Every
+// database-dependent Tauri command declares `State<'_, Arc<Database>>`, so Tauri could
+// not resolve the managed state and every such command failed with:
+//
+//   "state not managed for field 'db' on command '...' ... You must call '.manage()'"
+//
+// Fix: wrap the pool in the application's `Database` state type and register that exact
+// type: `app.manage(Arc::new(Database::new(db)))`. The tests below prove the wrapper
+// exposes every method the commands rely on and that state-backed operations behave
+// correctly across persistence, failure, and concurrency.
+
+#[tokio::test]
+async fn test_managed_state_wrapper_exposes_command_methods() {
+    let (_dir, pool) = isolated_db().await;
+    let db = Database::new(pool);
+
+    // Every method invoked by the database-backed Tauri commands must be reachable
+    // on the managed `Database` state type.
+    let _ = db.pool();
+
+    let session_id = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["temp".to_string()],
+            started_at: 0,
+            completed_at: None,
+            status: ScanSessionStatus::Running,
+            total_files: 0,
+            total_directories: 0,
+            total_size: 0,
+            error_count: 0,
+            scan_type: ScanType::Full,
+        })
+        .await
+        .unwrap();
+    assert!(session_id > 0);
+
+    let sessions = db.get_scan_sessions(10).await.unwrap();
+    assert!(!sessions.is_empty());
+
+    let _ = db.get_user_settings().await.unwrap();
+    let _ = db.get_recommendations(session_id).await.unwrap();
+    let _ = db.get_category_stats(session_id).await.unwrap();
+    let _ = db.get_cleanup_history(10).await.unwrap();
+    let _ = db.get_quarantine_records(10).await.unwrap();
+    let _ = db.get_large_files(session_id, 0, 10).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_start_scan_database_access_persists_session() {
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool));
+
+    // Mirrors the database portion of the `start_scan` command.
+    let session_id = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["D".to_string()],
+            started_at: chrono::Utc::now().timestamp(),
+            completed_at: None,
+            status: ScanSessionStatus::Running,
+            total_files: 0,
+            total_directories: 0,
+            total_size: 0,
+            error_count: 0,
+            scan_type: ScanType::Full,
+        })
+        .await
+        .unwrap();
+
+    let session = ScanSession {
+        id: Some(session_id),
+        drive_letters: vec!["D".to_string()],
+        started_at: chrono::Utc::now().timestamp(),
+        completed_at: None,
+        status: ScanSessionStatus::Running,
+        total_files: 42,
+        total_directories: 7,
+        total_size: 1_234_567,
+        error_count: 0,
+        scan_type: ScanType::Full,
+    };
+    db.update_scan_session(&session).await.unwrap();
+
+    let sessions = db.get_scan_sessions(10).await.unwrap();
+    let retrieved = sessions
+        .iter()
+        .find(|s| s.id == Some(session_id))
+        .expect("started scan session must be retrievable");
+    assert_eq!(retrieved.status, ScanSessionStatus::Running);
+    assert_eq!(retrieved.total_files, 42);
+    assert_eq!(retrieved.total_size, 1_234_567);
+}
+
+#[tokio::test]
+async fn test_get_scan_history_database_access() {
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool));
+
+    // Mirrors the database portion of the `get_scan_history` command.
+    let id1 = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["C".to_string()],
+            started_at: 100,
+            completed_at: None,
+            status: ScanSessionStatus::Completed,
+            total_files: 10,
+            total_directories: 2,
+            total_size: 1000,
+            error_count: 0,
+            scan_type: ScanType::Full,
+        })
+        .await
+        .unwrap();
+    let id2 = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["D".to_string()],
+            started_at: 200,
+            completed_at: None,
+            status: ScanSessionStatus::Completed,
+            total_files: 20,
+            total_directories: 4,
+            total_size: 2000,
+            error_count: 1,
+            scan_type: ScanType::Quick,
+        })
+        .await
+        .unwrap();
+
+    let history = db.get_scan_sessions(10).await.unwrap();
+    assert_eq!(history.len(), 2);
+    // Most recent first.
+    assert_eq!(history[0].id, Some(id2));
+    assert_eq!(history[1].id, Some(id1));
+}
+
+#[tokio::test]
+async fn test_scan_history_survives_database_reopen() {
+    let dir = tempdir().expect("create temp dir");
+    let db_path = dir.path().join("spacepilot.db");
+
+    // First "session": initialize, insert a scan session, then drop the handle.
+    {
+        let pool = initialize_database_at(&db_path)
+            .await
+            .expect("Failed to initialize database");
+        let db = Arc::new(Database::new(pool));
+        let session_id = db
+            .create_scan_session(&ScanSession {
+                id: None,
+                drive_letters: vec!["C".to_string()],
+                started_at: 777,
+                completed_at: None,
+                status: ScanSessionStatus::Completed,
+                total_files: 123,
+                total_directories: 5,
+                total_size: 999,
+                error_count: 0,
+                scan_type: ScanType::Full,
+            })
+            .await
+            .unwrap();
+        assert_eq!(session_id, 1);
+        // Explicitly drop so the next block reopens the file (pool is dropped via db).
+        drop(db);
+    }
+
+    // Second "session": reopen the same database file (simulates application restart).
+    let pool = initialize_database_at(&db_path)
+        .await
+        .expect("Failed to reinitialize database after restart");
+    let db = Arc::new(Database::new(pool));
+    let sessions = db.get_scan_sessions(10).await.unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].started_at, 777);
+    assert_eq!(sessions[0].total_files, 123);
+    assert_eq!(sessions[0].status, ScanSessionStatus::Completed);
+    drop(db);
+    let _ = dir.close();
+}
+
+#[tokio::test]
+async fn test_database_failure_produces_meaningful_error() {
+    let (_dir, pool) = isolated_db().await;
+    let db = Database::new(pool);
+
+    // Querying a nonexistent table must surface a clear sqlx error rather than
+    // silently succeeding or panicking.
+    let result = sqlx::query("SELECT * FROM does_not_exist_table_xyz")
+        .fetch_all(db.pool())
+        .await;
+    let err = if let Err(err) = result {
+        err
+    } else {
+        panic!("expected a table-not-found error, but the query succeeded");
+    };
+    let message = err.to_string();
+    assert!(
+        message.contains("does_not_exist_table_xyz") || message.contains("no such table"),
+        "expected a table-not-found style error, got: {message}"
+    );
+}
+
+#[tokio::test]
+async fn test_concurrent_database_operations_do_not_corrupt_state() {
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool));
+
+    let session_id = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["C".to_string()],
+            started_at: 0,
+            completed_at: None,
+            status: ScanSessionStatus::Running,
+            total_files: 0,
+            total_directories: 0,
+            total_size: 0,
+            error_count: 0,
+            scan_type: ScanType::Full,
+        })
+        .await
+        .unwrap();
+
+    let mut handles = Vec::new();
+    for i in 0..8u64 {
+        let db_clone = db.clone();
+        let sid = session_id;
+        handles.push(tokio::spawn(async move {
+            let file = FileRecord {
+                id: None,
+                path: format!("concurrent\\file_{i}.txt"),
+                name: format!("file_{i}.txt", i = i),
+                size: i * 100,
+                extension: "txt".to_string(),
+                category: FileCategory::Documents,
+                created_at: 0,
+                modified_at: 0,
+                accessed_at: 0,
+                is_directory: false,
+                parent_path: "concurrent\\".to_string(),
+                drive_letter: "C".to_string(),
+                scan_session_id: sid,
+                file_index: i,
+                content_hash: None,
+            };
+            db_clone
+                .insert_file_records(&[file])
+                .await
+                .expect("concurrent insert must succeed");
+        }));
+    }
+    for h in handles {
+        h.await.expect("task must not panic");
+    }
+
+    let rows = sqlx::query("SELECT COUNT(*) as count FROM file_records WHERE scan_session_id = ?")
+        .bind(session_id)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    let count: i64 = rows.get("count");
+    assert_eq!(count, 8, "all concurrent inserts must be persisted");
 }

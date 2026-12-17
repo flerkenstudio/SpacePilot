@@ -9,15 +9,15 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
   ({ className = '', hover = false, padding = 'md', children, ...props }, ref) => {
     const paddingClasses = {
       none: '',
-      sm: 'p-4',
-      md: 'p-6',
-      lg: 'p-8',
+      sm: 'sp-card-padded sm:sp-card-padded',
+      md: 'sp-card-padded',
+      lg: 'sp-card-padded',
     };
-    
+
     return (
       <div
         ref={ref}
-        className={`bg-white dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm ${paddingClasses[padding]} ${hover ? 'hover:shadow-md hover:border-surface-300 dark:hover:border-surface-600 transition-shadow duration-200' : ''} ${className}`}
+        className={`sp-card ${hover ? 'hover:shadow-md hover:border-surface-300 dark:hover:border-surface-600 transition-shadow duration-200' : ''} ${paddingClasses[padding]} ${className}`}
         {...props}
       >
         <span>{children}</span>
@@ -30,7 +30,7 @@ Card.displayName = 'Card';
 
 export const CardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   ({ className = '', children, ...props }, ref) => (
-    <div ref={ref} className={`mb-4 ${className}`} {...props}>
+    <div ref={ref} className={`mb-6 ${className}`} {...props}>
       <span>{children}</span>
     </div>
   )
@@ -40,7 +40,7 @@ CardHeader.displayName = 'CardHeader';
 
 export const CardTitle = forwardRef<HTMLHeadingElement, HTMLAttributes<HTMLHeadingElement>>(
   ({ className = '', children, ...props }, ref) => (
-    <h3 ref={ref} className={`text-lg font-semibold text-surface-900 dark:text-surface-100 ${className}`} {...props}>
+    <h3 ref={ref} className={`text-xl font-semibold text-surface-900 dark:text-surface-100 ${className}`} {...props}>
       {children}
     </h3>
   )
@@ -70,7 +70,7 @@ CardContent.displayName = 'CardContent';
 
 export const CardFooter = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   ({ className = '', children, ...props }, ref) => (
-    <div ref={ref} className={`mt-4 pt-4 border-t border-surface-200 dark:border-surface-700 flex items-center gap-2 ${className}`} {...props}>
+    <div ref={ref} className={`mt-6 flex items-center gap-2 ${className}`} {...props}>
       <span>{children}</span>
     </div>
   )

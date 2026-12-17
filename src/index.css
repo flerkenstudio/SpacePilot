@@ -2,6 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
+@import './design-system.css';
+
 @layer base {
   * {
     @apply border-surface-200 dark:border-surface-700;

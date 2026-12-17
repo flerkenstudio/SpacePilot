@@ -31,25 +31,25 @@ describe('Progress', () => {
   it('applies default variant correctly', () => {
     render(<Progress value={50} max={100} />);
     const progressBar = screen.getByRole('progressbar');
-    expect(progressBar).toHaveClass('bg-primary-600');
+    expect(progressBar).toHaveClass('sp-progress-bar');
   });
 
   it('applies success variant correctly', () => {
     render(<Progress value={50} max={100} variant="success" />);
     const progressBar = screen.getByRole('progressbar');
-    expect(progressBar).toHaveClass('bg-green-600');
+    expect(progressBar).toHaveClass('sp-progress-bar-success');
   });
 
   it('applies warning variant correctly', () => {
     render(<Progress value={50} max={100} variant="warning" />);
     const progressBar = screen.getByRole('progressbar');
-    expect(progressBar).toHaveClass('bg-yellow-500');
+    expect(progressBar).toHaveClass('sp-progress-bar-warning');
   });
 
   it('applies error variant correctly', () => {
     render(<Progress value={50} max={100} variant="error" />);
     const progressBar = screen.getByRole('progressbar');
-    expect(progressBar).toHaveClass('bg-red-600');
+    expect(progressBar).toHaveClass('sp-progress-bar-error');
   });
 
   it('applies small size correctly', () => {
