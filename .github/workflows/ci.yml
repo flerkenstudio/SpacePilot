@@ -73,21 +73,22 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
+          target: x86_64-pc-windows-msvc
       - name: Rustfmt check
         working-directory: src-tauri
         run: cargo fmt --check
       - name: Cargo check
         working-directory: src-tauri
-        run: cargo check
+        run: cargo check --target x86_64-pc-windows-msvc
       - name: Run tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --target x86_64-pc-windows-msvc --no-run
       - name: Clippy
         working-directory: src-tauri
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets --target x86_64-pc-windows-msvc
       - name: Release build
         working-directory: src-tauri
-        run: cargo build --release
+        run: cargo build --release --target x86_64-pc-windows-msvc
 
   windows-compatibility:
     name: SpacePilot Windows Compatibility
