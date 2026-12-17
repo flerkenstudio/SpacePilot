@@ -1,122 +1,68 @@
 # SpacePilot
 
-**Smart Local Storage Analyzer & Cleaner for Windows**
+**Smart Local Storage Analyzer & Cleaner**
 
-A privacy-first, offline desktop application that helps you understand what's consuming your disk space, identify safe cleanup candidates, and reclaim storage safely — without putting your important files or Windows installation at risk.
+A privacy-first, offline desktop application that helps you understand what's consuming your disk space, identify safe cleanup candidates, and reclaim storage safely — without putting your important files or system at risk.
 
 ## Features
 
 ### Core Functionality
-- **Drive Detection** — Detects all local fixed drives with capacity, usage, and filesystem information
-- **Filesystem Scanning** — Parallel, recursive directory traversal with real-time progress reporting
+- **Drive Detection** — Detects local fixed drives with capacity, usage, and filesystem information
+- **Filesystem Scanning** — Recursive directory traversal with real-time progress reporting and cancellation
 - **Storage Analysis** — Categorizes files by type (images, videos, documents, archives, apps, etc.)
-- **Large File Detection** — Identifies files exceeding configurable thresholds (100MB, 500MB, 1GB, 5GB+)
+- **Large File Detection** — Identifies files exceeding configurable thresholds
 - **Duplicate Finder** — 3-stage algorithm: size grouping → partial BLAKE3 hash → full BLAKE3 verification
 - **Smart Recommendations** — Rule-based detection for temporary files, caches, crash dumps, old logs, installers, browser caches, and more
 - **Safe Cleanup** — Moves files to Recycle Bin (default) or Quarantine with restore capability
 - **Scan History** — Persistent record of all scans, cleanups, and quarantined files
 
 ### Safety & Privacy
-- **Protected Paths** — Windows system directories, Program Files, user profile critical files are never eligible for cleanup
+- **Protected Paths** — System directories, Program Files, user profile critical files are never eligible for cleanup
 - **Reparse Point Handling** — Symbolic links, junctions, and mount points are detected and never followed
-- **TOCTOU Protection** — File identity verified (inode + modified time) immediately before deletion
+- **TOCTOU Protection** — File identity verified (inode + modified time + BLAKE3 content hash) immediately before deletion
 - **No Auto-Elevation** — Never requests administrator privileges
 - **Local-First** — Zero network communication, no telemetry, no accounts required
-- **Recycle Bin Default** — Safe deletion via Windows Shell API with `FOF_ALLOWUNDO`
+- **Recycle Bin Default** — Safe deletion via Windows Shell API with undo capability
 
 ### User Experience
 - **Dark/Light/System Theme** — Persisted preference with OS sync
 - **Responsive Layout** — Collapsible sidebar, works on various screen sizes
-- **Real-time Progress** — Live scan updates with file count, current path, estimated time
-- **Accessible UI** — ARIA labels, keyboard navigation, semantic HTML
+- **Real-time Progress** — Live scan updates with file count, current path
 - **Detailed Explanations** — Every recommendation shows why it was flagged and risk level
-
-## Architecture
-
-```
-SpacePilot/
-├── src/                          # React Frontend (TypeScript)
-│   ├── components/ui/            # Reusable UI components (Button, Card, Badge, Progress, etc.)
-│   ├── pages/                    # 7 main pages (Dashboard, DriveAnalysis, SmartCleanup, DuplicateFinder, LargeFiles, ScanHistory, Settings)
-│   ├── layouts/                  # Main layout with navigation
-│   ├── hooks/                    # Custom hooks (useTheme)
-│   ├── services/                 # Tauri API wrappers
-│   ├── store/                    # Zustand state management with persistence
-│   ├── types/                    # TypeScript interfaces (snake_case for Rust compatibility)
-│   └── utils/                    # Formatters, helpers
-├── src-tauri/                    # Rust Backend
-│   ├── src/
-│   │   ├── commands/             # Tauri command handlers (drives, scanner, analyzer, recommendations, cleaner, history, settings)
-│   │   ├── scanner/              # Drive detection, filesystem scanning, progress tracking
-│   │   ├── analyzer/             # Storage analysis, duplicates, recommendations
-│   │   ├── safety/               # Safety engine with protected paths
-│   │   ├── storage/              # SQLite database layer (SQLx)
-│   │   ├── models/               # Rust data models
-│   │   └── lib.rs                # Main entry point
-│   ├── migrations/               # SQL schema migrations
-│   └── Cargo.toml
-├── public/                       # Static assets
-└── package.json                  # Node dependencies
-```
-
-### Technology Stack
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Zustand, React Router
-- **Backend**: Rust, Tauri 2, Tokio, Rayon, WalkDir, BLAKE3, SQLx (SQLite)
-- **Database**: SQLite with WAL mode, versioned migrations
-- **Desktop**: WebView2 (Windows), native OS integration
 
 ## Screenshots
 
-*Dashboard* — Storage overview, drive list, quick actions  
-*Drive Analysis* — Category breakdown, folder tree, extensions, large files  
-*Smart Cleanup* — Recommendations with risk levels, selection, safe cleanup  
-*Duplicate Finder* — Verified duplicate groups with file comparison  
-*Large Files* — Sortable, filterable large file list  
-*Scan History* — Past scans, cleanup operations, quarantine records  
-*Settings* — Theme, scan behavior, cleanup options, privacy info
+Screenshots were not captured during this release cycle due to WSL2 GPU limitations preventing the desktop GUI from launching. See `docs/SCREENSHOT_INDEX.md` for details.
 
 ## Installation
 
-### Prerequisites
-- Windows 10 (1903+) or Windows 11, x64
-- [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with C++ workload
-- [Rust](https://rustup.rs/) (stable toolchain)
-- [Node.js 18+](https://nodejs.org/)
+See `docs/INSTALLATION.md` for complete installation instructions.
 
-### Development Setup
+### Quick Start (Development)
+
 ```bash
 # Clone repository
 git clone https://github.com/flerkenstudio/SpacePilot.git
 cd SpacePilot
 
 # Install frontend dependencies
-npm install
+npm ci
 
 # Build frontend
 npm run build
 
-# Build Rust backend (requires Rust toolchain)
+# Build Rust backend
 cd src-tauri
 cargo build --release
 
-# Or run development mode with hot reload
-cargo tauri dev
-```
-
-### Production Build
-```bash
-# Build everything and create installer
+# Create Tauri bundle (produces .deb, .rpm on Linux)
 cargo tauri build
-
-# Output:
-# src-tauri/target/release/bundle/msi/SpacePilot_1.0.0_x64_en-US.msi
-# src-tauri/target/release/bundle/nsis/SpacePilot_1.0.0_x64-setup.exe
 ```
 
 ## Usage
 
 1. **Launch SpacePilot** — Dashboard shows all drives with usage stats
-2. **Select Drives** — Choose which drives to scan (fixed drives only by default)
+2. **Select Drives** — Choose which drives to scan
 3. **Start Scan** — Click "Scan All Drives" or "Scan Selected"
 4. **Analyze Results** — Browse Drive Analysis, Large Files, Duplicate Finder
 5. **Review Recommendations** — Smart Cleanup shows categorized suggestions with risk levels
@@ -135,7 +81,7 @@ cargo tauri build
 
 ## Configuration
 
-Settings are persisted in SQLite (`%APPDATA%\SpacePilot\spacepilot.db`) and include:
+Settings are persisted in SQLite and include:
 - Theme (dark/light/system)
 - Scan behavior (hidden files, system dirs, removable/network drives)
 - Large file thresholds
@@ -148,7 +94,7 @@ Settings are persisted in SQLite (`%APPDATA%\SpacePilot\spacepilot.db`) and incl
 
 Key tables:
 - `scan_sessions` — Scan metadata
-- `file_records` — Individual file metadata
+- `file_records` — Individual file metadata (with `content_hash` and `file_index`)
 - `folder_records` — Directory tree with computed sizes
 - `recommendations` — Cleanup suggestions
 - `cleanup_operations` — Cleanup history
@@ -168,89 +114,94 @@ src/
 ├── store/index.ts       # Zustand store with persistence
 ├── hooks/useTheme.ts    # Theme management
 ├── services/api.ts      # Tauri invoke wrappers
-├── components/ui/       # Button, Card, Badge, Input, Select, Progress, Toaster
+├── components/ui/       # Reusable UI components
 ├── layouts/Layout.tsx   # Main layout with sidebar navigation
-└── pages/               # Dashboard, DriveAnalysis, SmartCleanup, DuplicateFinder, LargeFiles, ScanHistory, Settings
+└── pages/               # 7 main application pages
 
 src-tauri/
 ├── src/
 │   ├── lib.rs           # Tauri app setup, command registration
 │   ├── models.rs        # Rust data structures
-│   ├── scanner/         # drive.rs, mod.rs, progress.rs
-│   ├── analyzer/        # mod.rs, storage.rs, duplicates.rs, recommendations.rs
+│   ├── scanner/         # Drive detection, filesystem scanning
+│   ├── analyzer/        # Storage analysis, duplicates, recommendations
 │   ├── safety/mod.rs    # SafetyEngine with protected paths
 │   ├── storage/mod.rs   # Database layer with SQLx
-│   ├── cleanup.rs       # CleanupEngine with Recycle Bin/Quarantine
+│   ├── cleanup.rs       # CleanupEngine (Recycle Bin/Quarantine/Permanent)
 │   └── commands/        # Tauri command handlers
-├── migrations/          # SQL schema (20241215000001_initial_schema.sql)
-└── Cargo.toml
+├── migrations/          # SQL schema migrations
+├── capabilities/        # Tauri permission capabilities
+└── Cargo.toml           # Rust dependencies
 ```
 
-### Adding New Cleanup Rules
-1. Add detection function in `src-tauri/src/analyzer/recommendations.rs`
-2. Register in `generate_recommendations()`
-3. Add recommendation type to `RecommendationType` enum (both Rust and TypeScript)
-4. Update UI in `src/pages/SmartCleanup.tsx` for filtering/display
-
 ### Testing
+
 ```bash
 # Rust tests
 cd src-tauri && cargo test
 
-# Frontend type checking
+# Frontend tests
+npm run test
+
+# Frontend type checking and lint
 npm run lint
 
 # Build verification
-npm run build && cd src-tauri && cargo build --release
+npm run build && cd src-tauri && cargo build --release && cargo tauri build
 ```
 
 ## Building for Distribution
 
-### Windows Installer (MSI + NSIS)
+### Linux (.deb, .rpm)
 ```bash
-# Requires: WiX Toolset (for MSI), NSIS
+cd src-tauri
 cargo tauri build
 ```
 
-Output: `src-tauri/target/release/bundle/`
+Output: `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`
 
-### Portable Binary
-```bash
-cargo build --release --target x86_64-pc-windows-msvc
-# Binary: src-tauri/target/release/spacepilot.exe
-```
+### Windows Installer (MSI + NSIS)
+Windows installers can only be generated on a Windows host. See `WINDOWS_COMPATIBILITY_AUDIT.md` for exact requirements and blockers.
 
-## Troubleshooting
+**Blockers for Windows release:**
+1. Missing `src-tauri/icons/icon.ico` (required by `tauri.conf.json`)
+2. Windows Code Integrity policy blocks native cargo builds
+3. No code-signing certificate (Smart App Control may block unsigned installer)
 
-### Build Failures
-- **AppLocker/WDAC blocks build scripts** — Use machine without application control policies, or add exceptions for `%USERPROFILE%\.cargo\*` and project `target\debug\build\*`
-- **Missing Visual Studio components** — Install "Desktop development with C++" workload
-- **Rust version** — Ensure `rustc --version` shows 1.70+
+## Documentation
 
-### Runtime Issues
-- **Drive not detected** — Check if drive is mounted and accessible
-- **Scan slow on large drives** — First scan indexes all files; subsequent scans can use incremental mode (planned)
-- **Files not in Recycle Bin** — Verify `SHFileOperation` succeeded; check quota limits
+| Document | Description |
+|----------|-------------|
+| `docs/INSTALLATION.md` | Installation guide |
+| `docs/ARCHITECTURE.md` | Technical architecture |
+| `docs/FEATURE_TEST_REPORT.md` | Test results and verification |
+| `docs/SCREENSHOT_INDEX.md` | Screenshot requirements |
+| `docs/TROUBLESHOOTING.md` | Common issues and solutions |
+| `BUILD.md` | Detailed build instructions |
+| `SECURITY.md` | Security model |
+| `WINDOWS_COMPATIBILITY_AUDIT.md` | Windows compatibility status |
+| `TEST_REPORT.md` | Detailed test report |
+| `FINAL_COMPLETION_REPORT.md` | Completion status |
 
 ## Roadmap
 
 - [ ] Incremental scanning (resume interrupted, only changed files)
-- [ ] Scheduled scans via Windows Task Scheduler
+- [ ] Scheduled scans
 - [ ] File preview in Duplicate Finder (images, text)
 - [ ] Custom cleanup rules (regex/path patterns)
 - [ ] Export reports (HTML/CSV)
 - [ ] Shell extension (right-click "Analyze with SpacePilot")
-- [ ] macOS/Linux support (cross-platform filesystem abstraction)
+- [ ] macOS/Linux GUI support (cross-platform WebView)
 - [ ] Plugin API for third-party rules
 - [ ] Full accessibility audit (WCAG 2.1 AA)
+- [ ] Windows MSI/NSIS installer with code signing
 
 ## Security
 
 - **Zero network communication** — Fully offline operation
 - **No telemetry/analytics** — No data collection whatsoever
-- **Local database only** — SQLite in user profile directory
-- **Code signing ready** — Configure `tauri.conf.json` with certificate
-- **SBOM generation** — `cargo cyclonedx` for supply chain transparency
+- **Local database only** — SQLite in user data directory
+- **No automatic deletion** — User must explicitly select and confirm
+- **AI cannot authorize deletion** — Recommendations are advisory only
 
 ## License
 
@@ -259,7 +210,7 @@ Proprietary — SpacePilot Team
 ## Contributing
 
 This is a private project. For internal contributions:
-1. Create feature branch from `main`
+1. Create feature branch from `master`
 2. Follow existing code style (Rust `rustfmt`, TypeScript `eslint`)
 3. Add tests for new functionality
 4. Update documentation
@@ -267,11 +218,7 @@ This is a private project. For internal contributions:
 
 ## Support
 
-For issues, check:
-- [Build Guide](BUILD.md) — Detailed build instructions
-- [Architecture](ARCHITECTURE.md) — Technical deep-dive
-- [Security](SECURITY.md) — Security model details
-- [Completion Report](COMPLETION_REPORT.md) — Implementation status
+For issues, check `docs/TROUBLESHOOTING.md` first, then review the documentation links above.
 
 ---
 

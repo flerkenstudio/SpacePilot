@@ -119,6 +119,7 @@ async fn test_file_records_crud() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: 1,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -134,6 +135,7 @@ async fn test_file_records_crud() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: 1,
+            file_index: 0,
         },
     ];
 
@@ -532,6 +534,7 @@ async fn test_foreign_key_constraints() {
         parent_path: "C:\\".to_string(),
         drive_letter: "C".to_string(),
         scan_session_id: 1,
+        file_index: 0,
     }])
     .await
     .unwrap();

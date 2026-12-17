@@ -162,6 +162,7 @@ impl CleanupEngine {
         let wide_path: Vec<u16> = OsStr::new(&validated_path.to_string_lossy())
             .encode_wide()
             .chain(Some(0))
+            .chain(Some(0))
             .collect();
 
         let mut file_op = SHFILEOPSTRUCTW {

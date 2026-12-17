@@ -71,14 +71,17 @@ pub async fn find_duplicates(
                 let mut final_groups: HashMap<String, Vec<DuplicateFile>> = HashMap::new();
 
                 for (file, hash) in files.into_iter().zip(full_hashes) {
-                    final_groups.entry(hash.clone()).or_default().push(DuplicateFile {
-                        path: file.path.clone(),
-                        name: file.name,
-                        size: file.size,
-                        modified_at: file.modified_at,
-                        hash: hash.clone(),
-                        file_index: file.file_index,
-                    });
+                    final_groups
+                        .entry(hash.clone())
+                        .or_default()
+                        .push(DuplicateFile {
+                            path: file.path.clone(),
+                            name: file.name,
+                            size: file.size,
+                            modified_at: file.modified_at,
+                            hash: hash.clone(),
+                            file_index: file.file_index,
+                        });
                 }
 
                 for (hash, files) in final_groups {

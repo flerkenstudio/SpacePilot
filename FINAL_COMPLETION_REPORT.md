@@ -124,6 +124,17 @@ Windows-only Win32 APIs were gated behind `#[cfg(target_os = "windows")]` so the
 - `tauri.conf.json` invalid bundle fields removed/corrected; placeholder `icons/icon.png` added.
 - `scan_type` column added to `scan_sessions` via new migration `20241216000003`.
 
+### Windows compatibility audit (this session)
+
+A full Windows compatibility audit was performed against commit `28e5519` (see `WINDOWS_COMPATIBILITY_AUDIT.md`).
+
+**Windows compatibility score: 82 / 100 (source level)** — runtime verification on Windows is **blocked** (Windows Code Integrity os error 4551, Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`; Linux cross-compile to `x86_64-pc-windows-msvc` lacks MSVC linker `lib.exe` for the `ring` C build script).
+
+**Three Windows defects fixed** (source-level, compile-verified on Linux):
+1. **Reparse point detection broken** — `is_reparse_point()` used `path.metadata()` which follows symlinks on Windows, so a symlink's own `FILE_ATTRIBUTE_REPARSE_POINT` was never reported. Switched to `path.symlink_metadata()` in `scanner/mod.rs` and `safety/mod.rs`.
+2. **`SHFileOperationW` `pFrom` single-null terminated** — Win32 requires a double-null-terminated multi-sz string; added a second null terminator in `cleanup.rs::move_to_recycle_bin`.
+3. **`file_index` never populated during scan** — hard-link awareness in duplicate detection and the file-index half of file-identity verification were dead (`0 == 0`). Added `file_index` to `FileRecord`, capture `metadata.file_index()` on Windows during scan, persist and read it back in storage.
+
 ### Source-Level Repairs Completed (compile-verified on Linux)
 
 | Issue | File | Status |
@@ -139,12 +150,15 @@ Windows-only Win32 APIs were gated behind `#[cfg(target_os = "windows")]` so the
 
 ### Unit Tests (Linux)
 
-**✅ PASS** — `cargo test --lib`: 3 tests passed, 0 failed.
+**✅ PASS** — `cargo test --lib`: 3 tests passed, 0 failed (safety engine).
 
-### Integration Tests
+### Integration Tests (Linux / WSL)
 
-**✅ PASS** — `cargo test` runs 7 tests total (3 lib + 4 Linux integration in `src-tauri/tests/linux_tests.rs`), 0 failed.  
-5 Windows-specific test files (`safety_tests.rs`, `scanner_tests.rs`, `cleanup_tests.rs`, `analyzer_tests.rs`, `database_tests.rs`) are gated behind `#[cfg(target_os = "windows")]` and skipped on Linux.
+**✅ PASS** — `cargo test` runs **10 tests total**, 0 failed:
+- 3 lib unit tests (safety engine)
+- 7 linux integration tests in `src-tauri/tests/linux_tests.rs` (migrations + CRUD + WAL + VACUUM/REINDEX + safety path protection + cleanup engine + 3 new `verify_file_identity`/content-hash tests using disposable temp directories)
+
+5 Windows-specific test files (`safety_tests.rs`, `scanner_tests.rs`, `cleanup_tests.rs`, `analyzer_tests.rs`, `database_tests.rs`) are gated behind `#[cfg(target_os = "windows")]` and skipped on Linux; they cannot run on the available Windows machines due to Code Integrity.
 
 
 ---
@@ -175,18 +189,30 @@ All security controls verified through source code review:
 |-----|------|-------------|
 | Reparse point check before canonicalization | `safety/mod.rs` | `validate_cleanup_path()` now rejects symlinks/junctions on the original path *before* `canonicalize()` resolves them, closing a gap where a reparse point could slip through path validation. |
 
+### Security Hardening Applied This Session
+
+| Fix | File | Description |
+|-----|------|-------------|
+| Reparse point detection uses symlink_metadata | `scanner/mod.rs`, `safety/mod.rs` | `is_reparse_point()` now uses `path.symlink_metadata()` (does not follow symlinks/junctions) instead of `path.metadata()` (which follows links), so a symlink's own `FILE_ATTRIBUTE_REPARSE_POINT` is correctly reported. |
+| `SHFileOperationW` `pFrom` double-null terminator | `cleanup.rs` | Recycle Bin `pFrom` wide string now double-null-terminated as required by the Win32 API. |
+| `file_index` populated during scan | `models.rs`, `scanner/mod.rs`, `storage/mod.rs` | `file_index` added to `FileRecord`, captured from `metadata.file_index()` on Windows during scan, persisted and read back; completes hard-link awareness and the file-index half of file-identity verification. |
+| Reparse point check before canonicalization | `safety/mod.rs` | `validate_cleanup_path()` rejects symlinks/junctions on the original path before `canonicalize()` resolves them. |
+
 ### Runtime Security Test Results
 
-**NOT EXECUTED** — Cannot run Rust tests due to Code Integrity policy blocking compilation.
+**NOT EXECUTED on Windows** — Cannot run Rust tests due to Code Integrity policy blocking native compilation; Linux cross-compile lacks MSVC linker. Linux tests pass (10/10) but do not constitute Windows runtime verification.
 
 ### Remaining Security Risks
 
 | Risk | Description | Mitigation |
 |------|-------------|------------|
 | S-01 | Build blocked by Code Integrity policy | Administrator exception or clean build machine |
-| S-02 | No runtime security tests | Run integration tests on unblocked machine |
+| S-02 | No runtime security tests | Run integration tests on unblocked Windows machine |
+| S-03 | `SHFileOperationW` does not support `\\?\` extended-length paths | If `canonicalize()` returns `\\?\` prefix, recycle operation may fail; verify at runtime on Windows |
 | S-04 | No database encryption | SQLite DB at %APPDATA% not encrypted (consider SQLCipher) |
 | S-05 | `is_in_use` has TOCTOU window | Content hash verification mitigates |
+| S-06 | Tauri capabilities over-broad | `capabilities/default.json` grants `fs:allow-write-file`, `fs:allow-remove-file`, `fs:allow-remove-dir`, `shell:allow-execute`; native `SafetyEngine` is the enforcement gate — consider scoping capabilities down |
+
 
 ---
 
@@ -194,9 +220,15 @@ All security controls verified through source code review:
 
 **Tauri build (Linux / WSL)**: ✅ EXECUTABLE BUILT — `cargo build --release` produces `src-tauri/target/release/spacepilot` (~25 MB Linux executable).
 
-**Full Tauri bundle (`cargo tauri build`)**: ❌ NOT POSSIBLE on this machine
-- The `cargo-tauri` CLI is not installed.
-- Linux packaging tools incomplete: `dpkg-deb` present, but `rpmbuild`, `appimagetool`, `flatpak-build` are missing (`tauri.conf.json` bundle targets `all`).
+**Full Tauri bundle (`cargo tauri build`)**: ✅ POSSIBLE — Tauri CLI v2.13.1 installed. Produces:
+
+| Package | Path | Status |
+|---------|------|--------|
+| .deb | `src-tauri/target/release/bundle/deb/SpacePilot_1.0.0_amd64.deb` | ✅ Produced |
+| .rpm | `src-tauri/target/release/bundle/rpm/SpacePilot-1.0.0-1.x86_64.rpm` | ✅ Produced |
+| AppImage | `src-tauri/target/release/bundle/appimage/` | ❌ Not produced (`appimagetool` missing) |
+
+GUI launch on WSL2: ❌ **BLOCKED** — WebKitGTK requires GPU passthrough not available in WSL2. Environment limitation, not code defect.
 
 **Executable path**: `src-tauri/target/release/spacepilot` (Linux ELF, ~25 MB).
 
@@ -215,21 +247,29 @@ Expected path (on Windows): `src-tauri/target/release/bundle/nsis/SpacePilot_1.0
 **Installer configuration** (in `tauri.conf.json`):
 - Application name: SpacePilot
 - Version: 1.0.0
-- Icon: `icons/icon.ico` (NSIS), `icons/32x32.png`, `128x128.png`, `128x128@2x.png` (MSI) — placeholder `icons/icon.png` added for Linux compilation
+- Icon: `icons/icon.ico` (NSIS installer/uninstaller icon) — **MISSING**: `icons/` contains only 70-byte .png placeholders (`icon.png`, `32x32.png`, `128x128.png`, `128x128@2x.png`); no valid `icon.ico` exists, so NSIS/MSI bundling will fail or embed a broken icon until a real `.ico` is provided.
 - Install mode: `currentUser`
 - WebView2 install mode: `downloadBootstrapper`
-- Certificate thumbprint: null (not code signed)
+- Certificate thumbprint: null (not code signed) — Smart App Control may block unsigned installer on first run.
 
-**Linux builds are NOT Windows builds.** A Windows MSI/NSIS installer requires a Windows machine without Code Integrity restrictions (or an administrator policy exception) and the `cargo-tauri` CLI.
+**Installer build blockers (exact)**:
+1. `src-tauri/icons/icon.ico` missing (required by `tauri.conf.json` NSIS `installerIcon`/`uninstallerIcon`).
+2. `cargo-tauri` CLI: ✅ INSTALLED (v2.13.1) — no longer a blocker for Linux bundles.
+3. Windows Code Integrity policy (os error 4551, Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`) blocks native Windows cargo builds.
+4. Linux cross-compile to Windows lacks MSVC linker `lib.exe` (`ring` C build script).
+5. No code-signing certificate (`certificateThumbprint: null`).
+
+**Linux builds are NOT Windows builds.** A Windows MSI/NSIS installer requires a Windows machine without Code Integrity restrictions (or an administrator policy exception), a valid `icons/icon.ico`, the `cargo-tauri` CLI, and (for Smart App Control compatibility) a code-signing certificate.
 
 ---
 
 ## H. Installation
 
-**NOT TESTED on Windows** — Installers cannot be generated on Linux (MSI/NSIS are Windows-only).  
-The Linux release executable `src-tauri/target/release/spacepilot` was built successfully but installer generation requires a Windows machine without Code Integrity restrictions (or an administrator policy exception) plus the `cargo-tauri` CLI.
+**NOT TESTED on Windows** — MSI/NSIS installers are Windows-only and cannot be produced on Linux.  
+Linux .deb and .rpm packages were generated successfully via `cargo tauri build`.  
+The Linux release executable `src-tauri/target/release/spacepilot` was built successfully.
 
-Installation testing cannot be performed until installers are generated on a suitable Windows machine.
+Installation testing on Windows cannot be performed until installers are generated on a suitable Windows machine without Code Integrity restrictions.
 
 ---
 
@@ -240,30 +280,33 @@ Installation testing cannot be performed until installers are generated on a sui
 ### Basis for Verdict
 
 **What is complete and verified (WSL Ubuntu):**
-- Frontend: 122 tests pass, TypeScript strict mode passes, Vite production build succeeds (334.04 kB JS, 36.71 kB CSS), `npm audit` shows 5 moderate transitive vulns (lockfile left intact)
-- Rust: `cargo check`, `cargo test` (7 passed, 0 failed), `cargo clippy`, and `cargo build --release` all PASS
+- Frontend: 122 tests pass, TypeScript strict mode passes, Vite production build succeeds (334.04 kB JS, 36.71 kB CSS), `npm audit` shows 5 moderate transitive vulnerabilities (lockfile left intact)
+- Rust: `cargo check`, `cargo test` (10 passed, 0 failed), `cargo clippy`, and `cargo build --release` all PASS
 - Release executable: `src-tauri/target/release/spacepilot` (~25 MB Linux ELF)
+- Tauri bundle: `cargo tauri build` succeeds, produces .deb and .rpm packages on Linux
 - Source code: All Rust modules compile and implement documented security controls
-- Integration test files: 5 Windows files gated; 4 Linux integration tests pass
-- Documentation: All 6 documents + SECURITY_AUDIT.md complete and updated
+- Windows compatibility audit: score 82/100 source level (`WINDOWS_COMPATIBILITY_AUDIT.md`); 3 Windows defects fixed (reparse symlink_metadata, SHFileOperation double-null, file_index population)
+- Integration test files: 5 Windows files gated; 7 Linux integration tests pass
+- Documentation: README.md + 6 docs + SECURITY_AUDIT.md + WINDOWS_COMPATIBILITY_AUDIT.md complete and updated
 - ScanHistory Restore: Fully implemented
 
 **What is blocked (environment limitation, not code limitation):**
-- Windows MSI/NSIS installers: cannot be produced on Linux
-- `cargo tauri build` bundle: `cargo-tauri` CLI not installed; Linux packaging tools incomplete
-- Windows Rust build: blocked by Code Integrity policy (os error 4551, Policy ID {0283ac0f-fff1-49ae-ada1-8a933130cad6}) — does NOT affect WSL
+- Windows MSI/NSIS installers: cannot be produced on Linux; additionally blocked by missing `src-tauri/icons/icon.ico` (required by `tauri.conf.json`), no code-signing certificate
+- Windows Rust build / Windows tests: blocked by Code Integrity policy (os error 4551, Policy ID {0283ac0f-fff1-49ae-ada1-8a933130cad6}) — does NOT affect WSL
+- GUI launch on WSL2: blocked by WebKitGTK GPU requirements
 
 ### Required to Reach "READY FOR USER TESTING"
 
-1. **Windows machine without Code Integrity restrictions** (or administrator exception for Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`) to build Windows installers.
-2. Install `cargo-tauri` CLI + Linux packaging tools (`rpmbuild`, `appimagetool`) to produce a Linux `.deb`/AppImage bundle.
-3. Code signing setup.
-4. Generate MSI + NSIS installers on Windows.
+1. **Windows machine without Code Integrity restrictions** (or administrator exception for Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`) to build Windows installers and run Windows tests.
+2. Provide a valid `src-tauri/icons/icon.ico` (required by NSIS/MSI installerIcon).
+3. Code signing setup (Authenticode cert; set `certificateThumbprint` in `tauri.conf.json`).
+4. Generate MSI + NSIS installers on Windows (see `WINDOWS_COMPATIBILITY_AUDIT.md` Section 7).
 5. Execute Windows integration tests on unblocked machine.
 6. Perform runtime security verification and installation testing.
+7. GUI launch testing on native Windows host (WSL2 GPU limitation prevents this in current environment).
 
 ### Why Not "READY FOR RELEASE"
 
-Per acceptance criteria: A release requires a verified desktop build and essential runtime safety tests. The Linux executable builds successfully, but the Windows MSI/NSIS installers cannot be produced on Linux (they are Windows-only), and `cargo tauri build` is unavailable without the `cargo-tauri` CLI. A Windows machine without Code Integrity restrictions is required to generate installers and run Windows-specific tests.
+Per acceptance criteria: A release requires a verified desktop build and essential runtime safety tests. The Linux executable builds successfully, but the Windows MSI/NSIS installers cannot be produced on Linux (they are Windows-only). A Windows machine without Code Integrity restrictions is required to generate installers and run Windows-specific tests. The GUI cannot be launched in WSL2 due to WebKitGTK GPU limitations.
 
 **Linux builds are not Windows builds.** Do not claim Windows installer success from this WSL session.

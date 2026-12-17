@@ -6,7 +6,10 @@ pub mod safety;
 pub mod scanner;
 pub mod storage;
 
-use crate::commands::{analyzer as cmd_analyzer, cleaner, drives, history, recommendations, scanner as cmd_scanner, settings};
+use crate::commands::{
+    analyzer as cmd_analyzer, cleaner, drives, history, recommendations, scanner as cmd_scanner,
+    settings,
+};
 use crate::storage::initialize_database;
 use std::sync::Arc;
 use tauri::Manager;

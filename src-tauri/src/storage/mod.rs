@@ -11,8 +11,7 @@ pub async fn initialize_database() -> Result<SqlitePool> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display()))
-        .await?;
+    let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display())).await?;
 
     // Enable WAL journal mode for crash consistency (sqlx does not accept it as a URL param).
     let _ = sqlx::query("PRAGMA journal_mode=WAL").execute(&pool).await;
@@ -133,8 +132,8 @@ impl Database {
         for file in files {
             sqlx::query(
                 r#"
-                INSERT INTO file_records (path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO file_records (path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash, file_index)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#
             )
             .bind(&file.path)
@@ -150,6 +149,7 @@ impl Database {
             .bind(&file.drive_letter)
             .bind(file.scan_session_id)
             .bind(&file.content_hash)
+            .bind(file.file_index as i64)
             .execute(&mut *tx)
             .await?;
         }
@@ -165,7 +165,7 @@ impl Database {
     ) -> Result<Vec<FileRecord>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash
+            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash, file_index
             FROM file_records
             WHERE scan_session_id = ?
             "#
@@ -191,6 +191,7 @@ impl Database {
                 drive_letter: row.get("drive_letter"),
                 scan_session_id: row.get("scan_session_id"),
                 content_hash: row.get::<Option<String>, _>("content_hash"),
+                file_index: row.get::<Option<i64>, _>("file_index").unwrap_or(0) as u64,
             });
         }
 
@@ -276,7 +277,7 @@ impl Database {
     pub async fn get_file_record_by_path(&self, path: &str) -> Result<Option<FileRecord>> {
         let row = sqlx::query(
             r#"
-            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash
+            SELECT id, path, name, size, extension, category, created_at, modified_at, accessed_at, is_directory, parent_path, drive_letter, scan_session_id, content_hash, file_index
             FROM file_records
             WHERE path = ?
             ORDER BY scan_session_id DESC
@@ -303,6 +304,7 @@ impl Database {
                 drive_letter: r.get("drive_letter"),
                 scan_session_id: r.get("scan_session_id"),
                 content_hash: r.get::<Option<String>, _>("content_hash"),
+                file_index: r.get::<Option<i64>, _>("file_index").unwrap_or(0) as u64,
             })),
             None => Ok(None),
         }

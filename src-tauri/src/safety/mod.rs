@@ -225,7 +225,9 @@ impl SafetyEngine {
     fn is_reparse_point(&self, path: &Path) -> bool {
         use std::os::windows::fs::MetadataExt;
 
-        if let Ok(metadata) = path.metadata() {
+        // symlink_metadata() does NOT follow symlinks/junctions, so it reports the
+        // link's own FILE_ATTRIBUTE_REPARSE_POINT (0x400) rather than the target's.
+        if let Ok(metadata) = path.symlink_metadata() {
             let file_attributes = metadata.file_attributes();
             return file_attributes & 0x400 != 0;
         }

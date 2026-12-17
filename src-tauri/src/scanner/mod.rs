@@ -15,7 +15,9 @@ use walkdir::WalkDir;
 #[cfg(windows)]
 fn is_reparse_point(path: &std::path::Path) -> bool {
     use std::os::windows::fs::MetadataExt;
-    if let Ok(metadata) = path.metadata() {
+    // symlink_metadata() does NOT follow symlinks/junctions, so it reports the
+    // link's own FILE_ATTRIBUTE_REPARSE_POINT (0x400) rather than the target's.
+    if let Ok(metadata) = path.symlink_metadata() {
         let file_attributes = metadata.file_attributes();
         return file_attributes & 0x400 != 0;
     }
@@ -25,6 +27,19 @@ fn is_reparse_point(path: &std::path::Path) -> bool {
 #[cfg(not(windows))]
 fn is_reparse_point(_path: &std::path::Path) -> bool {
     false
+}
+
+/// Windows file index (inode) for hard-link awareness.
+/// Returns 0 on non-Windows platforms where file_index is not available.
+#[cfg(target_os = "windows")]
+fn file_index_of(metadata: &std::fs::Metadata) -> u64 {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_index()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn file_index_of(_metadata: &std::fs::Metadata) -> u64 {
+    0
 }
 
 /// Compute BLAKE3 content hash of a file for change detection.
@@ -353,8 +368,14 @@ impl Scanner {
                                             current_path: path_str.clone(),
                                             files_scanned: file_count,
                                             directories_scanned: dir_count,
-                                             total_size: files.iter().map(|f: &FileRecord| f.size).sum::<u64>()
-                                                 + folders.iter().map(|f: &FolderRecord| f.size).sum::<u64>(),
+                                            total_size: files
+                                                .iter()
+                                                .map(|f: &FileRecord| f.size)
+                                                .sum::<u64>()
+                                                + folders
+                                                    .iter()
+                                                    .map(|f: &FolderRecord| f.size)
+                                                    .sum::<u64>(),
                                             errors,
                                             start_time: start_time.elapsed().as_secs() as i64,
                                             estimated_time_remaining: None,
@@ -376,6 +397,7 @@ impl Scanner {
                                         parent_path,
                                         drive_letter,
                                         scan_session_id: session_id,
+                                        file_index: file_index_of(&metadata),
                                         content_hash: reuse_hash,
                                     });
                                     continue;
@@ -421,6 +443,7 @@ impl Scanner {
                             parent_path,
                             drive_letter,
                             scan_session_id: session_id,
+                            file_index: file_index_of(&metadata),
                             content_hash,
                         });
                     }

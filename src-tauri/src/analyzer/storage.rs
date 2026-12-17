@@ -58,8 +58,8 @@ pub async fn get_folder_tree(
     let mut child_links: Vec<(String, String)> = Vec::new();
 
     for (path, node) in node_map.iter() {
-        let is_root = node.parent_path.is_empty()
-            || node.parent_path == format!("{}:\\", drive_letter);
+        let is_root =
+            node.parent_path.is_empty() || node.parent_path == format!("{}:\\", drive_letter);
         if is_root {
             roots.push(node.clone());
         } else {

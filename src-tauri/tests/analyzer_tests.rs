@@ -54,6 +54,7 @@ async fn test_analyze_storage() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -69,6 +70,7 @@ async fn test_analyze_storage() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -84,6 +86,7 @@ async fn test_analyze_storage() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
     ];
 
@@ -165,6 +168,7 @@ async fn test_get_large_files() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -180,6 +184,7 @@ async fn test_get_large_files() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -195,6 +200,7 @@ async fn test_get_large_files() {
             parent_path: "C:\\".to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
     ];
 
@@ -270,6 +276,7 @@ async fn test_find_duplicates() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -285,6 +292,7 @@ async fn test_find_duplicates() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -300,6 +308,7 @@ async fn test_find_duplicates() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
     ];
 
@@ -391,6 +400,7 @@ async fn test_generate_recommendations() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Cache file
         FileRecord {
@@ -407,6 +417,7 @@ async fn test_generate_recommendations() {
             parent_path: cache_dir.to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Crash dump
         FileRecord {
@@ -423,6 +434,7 @@ async fn test_generate_recommendations() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Old log
         FileRecord {
@@ -439,6 +451,7 @@ async fn test_generate_recommendations() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Browser cache
         FileRecord {
@@ -455,6 +468,7 @@ async fn test_generate_recommendations() {
             parent_path: browser_cache.to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Recycle bin
         FileRecord {
@@ -471,6 +485,7 @@ async fn test_generate_recommendations() {
             parent_path: recycle_bin.to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         // Empty folder (folder record)
         FolderRecord {
@@ -545,6 +560,7 @@ async fn test_recommendation_risk_levels() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
         FileRecord {
             id: None,
@@ -560,6 +576,7 @@ async fn test_recommendation_risk_levels() {
             parent_path: temp_dir.path().to_string_lossy().to_string(),
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
+            file_index: 0,
         },
     ];
 

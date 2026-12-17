@@ -65,6 +65,8 @@ pub struct FileRecord {
     pub scan_session_id: i64,
     /// BLAKE3 content hash for change detection (populated for Full scans, None for Quick).
     pub content_hash: Option<String>,
+    /// Windows file index (inode) for hard-link awareness; 0 when not captured (non-Windows).
+    pub file_index: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
