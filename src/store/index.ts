@@ -23,6 +23,7 @@ interface StoreActions {
   setLargeFiles: (files: LargeFile[]) => void;
   setDuplicateGroups: (groups: DuplicateGroup[]) => void;
   setRecommendations: (recs: Recommendation[]) => void;
+  setSelectedRecommendations: (ids: Set<number>) => void;
   toggleRecommendation: (id: number) => void;
   selectAllRecommendations: (riskLevel?: 'green' | 'yellow') => void;
   clearRecommendationSelection: () => void;
@@ -92,7 +93,9 @@ export const useStore = create<AppState & StoreActions>()(
       setDuplicateGroups: (duplicate_groups) => set({ duplicate_groups }),
       
       setRecommendations: (recommendations) => set({ recommendations, selected_recommendations: new Set() }),
-      
+
+      setSelectedRecommendations: (selected_recommendations) => set({ selected_recommendations: new Set(selected_recommendations) }),
+
       toggleRecommendation: (id) => set((state) => {
         const newSet = new Set(state.selected_recommendations);
         if (newSet.has(id)) {

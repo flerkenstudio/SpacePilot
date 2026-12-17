@@ -3,6 +3,61 @@ use anyhow::Result;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// Normalize a path for protected-path / prefix comparisons.
+/// On Windows, `canonicalize()` returns `\\?\C:\...` verbatim paths; this strips `\\?\`
+/// (converting `\\?\UNC\` to `\\`) and lowercases for case-insensitive matching.
+pub fn normalize_path_for_match(path: &Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let s = path.to_string_lossy();
+        let stripped = if let Some(rest) = s.strip_prefix("\\\\?\\UNC\\") {
+            format!("\\\\{}", rest)
+        } else if let Some(rest) = s.strip_prefix("\\\\?\\") {
+            rest.to_string()
+        } else {
+            s.into_owned()
+        };
+        PathBuf::from(stripped.to_lowercase())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        path.to_path_buf()
+    }
+}
+
+/// Stable Windows file index (inode) via `GetFileInformationByHandle`.
+/// Returns 0 for directories or when the file cannot be opened.
+#[cfg(target_os = "windows")]
+pub fn get_file_index(path: &Path) -> u64 {
+    use std::fs::File;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+
+    if path.is_dir() {
+        return 0;
+    }
+
+    let Ok(file) = File::open(path) else {
+        return 0;
+    };
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let ok = unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.is_ok();
+    if ok {
+        ((info.nFileIndexHigh as u64) << 32) | (info.nFileIndexLow as u64)
+    } else {
+        0
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn get_file_index(_path: &Path) -> u64 {
+    0
+}
+
 pub struct SafetyEngine {
     protected_paths: HashSet<PathBuf>,
     protected_prefixes: Vec<PathBuf>,
@@ -56,7 +111,8 @@ impl SafetyEngine {
         ];
 
         for path in protected {
-            self.protected_prefixes.push(path);
+            self.protected_prefixes
+                .push(normalize_path_for_match(&path));
         }
 
         // Full-system-drive paths for pagefile/hiberfil/swapfile (typically at drive roots,
@@ -78,13 +134,23 @@ impl SafetyEngine {
         ];
 
         for path in system_page_files {
-            self.protected_paths.insert(path);
+            self.protected_paths.insert(normalize_path_for_match(&path));
         }
 
         // Bare filenames that are protected ANYWHERE on the system (case-insensitive).
         // This catches pagefile.sys/hiberfil.sys/swapfile.sys on non-system drives, and
-        // provides a fallback for any file whose canonical form we cannot fully predict.
-        let protected_filenames = vec!["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
+        // registry hives across any user profile.
+        let protected_filenames = vec![
+            "pagefile.sys",
+            "hiberfil.sys",
+            "swapfile.sys",
+            "ntuser.dat",
+            "ntuser.dat.log1",
+            "ntuser.dat.log2",
+            "usrclass.dat",
+            "usrclass.dat.log1",
+            "usrclass.dat.log2",
+        ];
 
         for file in protected_filenames {
             self.protected_filenames.insert(file.to_lowercase());
@@ -125,29 +191,30 @@ impl SafetyEngine {
         ];
 
         for path in user_specific_protected {
-            self.protected_paths.insert(path);
+            self.protected_paths.insert(normalize_path_for_match(&path));
         }
     }
 
     pub fn is_protected(&self, path: &str) -> bool {
         let path = Path::new(path);
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let normalized = normalize_path_for_match(&canonical);
 
         // 1. Exact full-path match (covers user-specific files and full system paths)
-        if self.protected_paths.contains(&canonical) {
+        if self.protected_paths.contains(&normalized) {
             return true;
         }
 
         // 2. Prefix match (covers everything under Windows, Program Files, ProgramData, etc.)
         for prefix in &self.protected_prefixes {
-            if canonical.starts_with(prefix) {
+            if normalized.starts_with(prefix) {
                 return true;
             }
         }
 
         // 3. Case-insensitive filename match (covers pagefile.sys/hiberfil.sys/swapfile.sys
-        // at any drive root, where the bare filename never equals the canonical full path)
-        if let Some(file_name) = canonical.file_name() {
+        // and NTUSER.DAT/UsrClass.dat anywhere on the system)
+        if let Some(file_name) = normalized.file_name() {
             if let Some(name) = file_name.to_str() {
                 if self.protected_filenames.contains(&name.to_lowercase()) {
                     return true;
@@ -155,6 +222,32 @@ impl SafetyEngine {
             }
         }
 
+        false
+    }
+
+    pub fn is_path_excluded(&self, path: &str, excluded_paths: &[String]) -> bool {
+        if excluded_paths.is_empty() {
+            return false;
+        }
+        let p = Path::new(path);
+        let canonical = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let normalized = normalize_path_for_match(&canonical);
+        let raw_normalized = normalize_path_for_match(p);
+
+        for excl in excluded_paths {
+            let trimmed = excl.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let excl_path = Path::new(trimmed);
+            let excl_canonical = excl_path
+                .canonicalize()
+                .unwrap_or_else(|_| excl_path.to_path_buf());
+            let excl_norm = normalize_path_for_match(&excl_canonical);
+            if normalized.starts_with(&excl_norm) || raw_normalized.starts_with(&excl_norm) {
+                return true;
+            }
+        }
         false
     }
 
@@ -222,40 +315,52 @@ impl SafetyEngine {
     }
 
     #[cfg(target_os = "windows")]
-    fn is_reparse_point(&self, path: &Path) -> bool {
+    pub fn is_reparse_point(&self, path: &Path) -> bool {
         use std::os::windows::fs::MetadataExt;
 
-        // symlink_metadata() does NOT follow symlinks/junctions, so it reports the
-        // link's own FILE_ATTRIBUTE_REPARSE_POINT (0x400) rather than the target's.
-        if let Ok(metadata) = path.symlink_metadata() {
-            let file_attributes = metadata.file_attributes();
-            return file_attributes & 0x400 != 0;
+        // Check the path and every non-root ancestor so a junction/symlink in a parent
+        // directory cannot bypass validation.
+        for ancestor in path.ancestors() {
+            if ancestor.parent().is_none() {
+                break;
+            }
+            if let Ok(metadata) = ancestor.symlink_metadata() {
+                if metadata.file_attributes() & 0x400 != 0 {
+                    return true;
+                }
+            }
         }
 
         false
     }
 
     #[cfg(not(target_os = "windows"))]
-    fn is_reparse_point(&self, _path: &Path) -> bool {
+    pub fn is_reparse_point(&self, _path: &Path) -> bool {
         false
     }
 
-    fn is_in_use(&self, path: &Path) -> bool {
+    pub fn is_in_use(&self, path: &Path) -> bool {
         use std::fs::OpenOptions;
+        use std::io::ErrorKind;
 
-        if let Ok(_) = OpenOptions::new().write(true).open(path) {
+        if path.is_dir() {
             return false;
         }
 
-        true
+        match OpenOptions::new().write(true).open(path) {
+            Ok(_) => false,
+            Err(e) if e.kind() == ErrorKind::NotFound => false,
+            Err(_) => true,
+        }
     }
 
     pub fn is_system_directory(&self, path: &str) -> bool {
         let path = Path::new(path);
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let normalized = normalize_path_for_match(&canonical);
 
         for prefix in &self.protected_prefixes {
-            if canonical.starts_with(prefix) {
+            if normalized.starts_with(prefix) {
                 return true;
             }
         }
@@ -366,5 +471,30 @@ mod tests {
         let engine = SafetyEngine::new();
         let tmp = std::env::temp_dir().join("spacepilot_test_document.pdf");
         assert!(!engine.is_protected(tmp.to_str().unwrap()));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_is_protected_verbatim_prefix_normalized() {
+        let engine = SafetyEngine::new();
+        assert!(engine.is_protected("\\\\?\\C:\\Windows\\System32\\kernel32.dll"));
+        assert!(engine.is_protected("\\\\?\\c:\\windows\\system32\\kernel32.dll"));
+        assert!(engine.is_system_directory("\\\\?\\C:\\Windows\\System32"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_is_path_excluded_case_insensitive() {
+        let engine = SafetyEngine::new();
+        let excluded = vec!["C:\\Users\\Test\\Projects".to_string()];
+        assert!(engine.is_path_excluded("c:\\users\\test\\projects\\secret.txt", &excluded));
+        assert!(!engine.is_path_excluded("C:\\Users\\Test\\Temp\\file.tmp", &excluded));
+    }
+
+    #[test]
+    fn test_is_in_use_directory_returns_false() {
+        let engine = SafetyEngine::new();
+        let dir = std::env::temp_dir();
+        assert!(!engine.is_in_use(&dir));
     }
 }

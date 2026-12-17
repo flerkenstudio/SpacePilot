@@ -1,21 +1,30 @@
 use crate::models::*;
-use crate::scanner::{ProgressTracker, Scanner};
+use crate::scanner::Scanner;
 use crate::storage::Database;
 use serde_json;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, RwLock};
 
-static SCANNER_STATE: tokio::sync::OnceCell<Arc<tokio::sync::RwLock<Option<ScannerState>>>> =
+static SCANNER_STATE: tokio::sync::OnceCell<Arc<RwLock<Option<ScannerState>>>> =
+    tokio::sync::OnceCell::const_new();
+
+static LAST_PROGRESS: tokio::sync::OnceCell<Arc<RwLock<Option<ScanProgress>>>> =
     tokio::sync::OnceCell::const_new();
 
 struct ScannerState {
     scanner: Arc<Scanner>,
 }
 
-async fn get_scanner_state() -> &'static Arc<tokio::sync::RwLock<Option<ScannerState>>> {
+async fn get_scanner_state() -> &'static Arc<RwLock<Option<ScannerState>>> {
     SCANNER_STATE
-        .get_or_init(async || Arc::new(tokio::sync::RwLock::new(None)))
+        .get_or_init(async || Arc::new(RwLock::new(None)))
+        .await
+}
+
+async fn get_last_progress() -> &'static Arc<RwLock<Option<ScanProgress>>> {
+    LAST_PROGRESS
+        .get_or_init(async || Arc::new(RwLock::new(None)))
         .await
 }
 
@@ -34,7 +43,7 @@ pub async fn start_scan(
     let state_lock = get_scanner_state().await;
 
     {
-        let mut state = state_lock.write().await;
+        let state = state_lock.write().await;
         if state.is_some() {
             return Err("Scan already in progress".to_string());
         }
@@ -69,8 +78,7 @@ pub async fn start_scan(
         scan_type,
     };
 
-    let (progress_tx, _progress_rx) = mpsc::unbounded_channel::<ScanProgress>();
-    let progress_tx_clone = progress_tx.clone();
+    let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<ScanProgress>();
     let (scanner, _scanner_cancel_tx) = Scanner::new(db.inner().clone(), progress_tx);
     let scanner = Arc::new(scanner);
     let scanner_state = scanner.clone();
@@ -82,6 +90,15 @@ pub async fn start_scan(
         });
     }
 
+    let progress_app = app.clone();
+    let last_progress_store = get_last_progress().await.clone();
+    tokio::spawn(async move {
+        while let Some(progress) = progress_rx.recv().await {
+            *last_progress_store.write().await = Some(progress.clone());
+            let _ = progress_app.emit("scan-progress", progress);
+        }
+    });
+
     let app_handle = app.clone();
     let db_clone = db.inner().clone();
     let drive_letters_clone = drive_letters.clone();
@@ -91,8 +108,6 @@ pub async fn start_scan(
 
     tokio::spawn(async move {
         let mut final_session = return_session_clone;
-        let progress_tracker = ProgressTracker::new(progress_tx_clone);
-        progress_tracker.start_periodic_updates().await;
 
         // Cancellation is driven externally via cancel_scan() -> scanner.cancel(),
         // which sets is_cancelled; scan_drives observes it and returns early.
@@ -150,5 +165,6 @@ pub async fn cancel_scan() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_scan_progress() -> Result<Option<ScanProgress>, String> {
-    Ok(None)
+    let last_progress = get_last_progress().await;
+    Ok(last_progress.read().await.clone())
 }

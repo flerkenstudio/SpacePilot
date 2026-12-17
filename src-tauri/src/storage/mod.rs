@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 pub async fn initialize_database() -> Result<SqlitePool> {
     let db_path = get_database_path()?;
+    initialize_database_at(&db_path).await
+}
 
+pub async fn initialize_database_at(db_path: &std::path::Path) -> Result<SqlitePool> {
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -245,7 +248,6 @@ impl Database {
         paths_to_keep: &[String],
     ) -> Result<u64> {
         if paths_to_keep.is_empty() {
-            // Delete all records for this session
             let result = sqlx::query("DELETE FROM file_records WHERE scan_session_id = ?")
                 .bind(scan_session_id)
                 .execute(&self.pool)
@@ -253,23 +255,39 @@ impl Database {
             return Ok(result.rows_affected());
         }
 
-        // Build placeholders for the IN clause
-        let placeholders = paths_to_keep
-            .iter()
-            .map(|_| "?")
-            .collect::<Vec<_>>()
-            .join(",");
-        let query = format!(
-            "DELETE FROM file_records WHERE scan_session_id = ? AND path NOT IN ({})",
-            placeholders
-        );
+        // Chunk via a temp table to avoid SQLite's SQLITE_MAX_VARIABLE_NUMBER limit.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("CREATE TEMP TABLE IF NOT EXISTS _keep_paths (path TEXT PRIMARY KEY)")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM _keep_paths")
+            .execute(&mut *tx)
+            .await?;
 
-        let mut query_builder = sqlx::query(&query).bind(scan_session_id);
-        for path in paths_to_keep {
-            query_builder = query_builder.bind(path);
+        for chunk in paths_to_keep.chunks(500) {
+            let placeholders = chunk.iter().map(|_| "(?)").collect::<Vec<_>>().join(",");
+            let insert_sql = format!(
+                "INSERT OR IGNORE INTO _keep_paths (path) VALUES {}",
+                placeholders
+            );
+            let mut q = sqlx::query(&insert_sql);
+            for path in chunk {
+                q = q.bind(path);
+            }
+            q.execute(&mut *tx).await?;
         }
 
-        let result = query_builder.execute(&self.pool).await?;
+        let result = sqlx::query(
+            "DELETE FROM file_records WHERE scan_session_id = ? AND path NOT IN (SELECT path FROM _keep_paths)",
+        )
+        .bind(scan_session_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM _keep_paths")
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(result.rows_affected())
     }
 
@@ -700,6 +718,14 @@ impl Database {
         }
     }
 
+    pub async fn delete_quarantine_record(&self, quarantine_id: i64) -> Result<()> {
+        sqlx::query("DELETE FROM quarantine_records WHERE id = ?")
+            .bind(quarantine_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn get_user_settings(&self) -> Result<UserSettings> {
         let row = sqlx::query(
             r#"
@@ -783,38 +809,39 @@ impl Database {
             return Ok(std::collections::HashMap::new());
         }
 
-        // Build placeholders for the IN clause
-        let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-        let query = format!(
-            r#"
-            SELECT path, metadata
-            FROM recommendations
-            WHERE scan_session_id = ? AND path IN ({})
-            "#,
-            placeholders
-        );
-
-        let mut query_builder = sqlx::query(&query).bind(scan_session_id);
-        for path in &paths {
-            query_builder = query_builder.bind(path);
-        }
-
-        let rows = query_builder.fetch_all(&self.pool).await?;
-
         let mut hash_map = std::collections::HashMap::new();
 
-        for row in rows {
-            let path: String = row.get("path");
-            let metadata: Option<String> = row.get("metadata");
+        for chunk in paths.chunks(500) {
+            let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let query = format!(
+                r#"
+                SELECT path, metadata
+                FROM recommendations
+                WHERE scan_session_id = ? AND path IN ({})
+                "#,
+                placeholders
+            );
 
-            let content_hash = metadata
-                .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
-                .and_then(|v| {
-                    v.get("content_hash")
-                        .and_then(|h| h.as_str().map(|s| s.to_string()))
-                });
+            let mut query_builder = sqlx::query(&query).bind(scan_session_id);
+            for path in chunk {
+                query_builder = query_builder.bind(path);
+            }
 
-            hash_map.insert(path, content_hash);
+            let rows = query_builder.fetch_all(&self.pool).await?;
+
+            for row in rows {
+                let path: String = row.get("path");
+                let metadata: Option<String> = row.get("metadata");
+
+                let content_hash = metadata
+                    .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+                    .and_then(|v| {
+                        v.get("content_hash")
+                            .and_then(|h| h.as_str().map(|s| s.to_string()))
+                    });
+
+                hash_map.insert(path, content_hash);
+            }
         }
 
         // Ensure all requested paths are in the map (with None if not found)

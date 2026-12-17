@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { 
   Copy, 
   Eye, 
@@ -7,45 +9,104 @@ import {
   RefreshCw,
   ChevronDown,
   ChevronRight,
+  Trash2,
+  Download,
+  AlertTriangle,
+  CheckCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Card, CardHeader, CardContent } from '@/components/ui/Card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { VirtualList } from '@/components/ui/VirtualList';
-import { analyzerApi } from '@/services/api';
+import { analyzerApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
-import type { DuplicateGroup, DuplicateFile } from '@/types';
+import type { CleanupOperation, DuplicateGroup, DuplicateFile } from '@/types';
 import './DuplicateFinder.css';
 
 export default function DuplicateFinder() {
+  const navigate = useNavigate();
   const { 
     current_session, 
     duplicate_groups, 
     setDuplicateGroups,
+    settings,
   } = useStore();
   
   const [loading, setLoading] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [minSize, setMinSize] = useState(1024); // 1 KB
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [pendingMethod, setPendingMethod] = useState<'recycle_bin' | 'quarantine'>('recycle_bin');
+  const [cleanupResult, setCleanupResult] = useState<CleanupOperation | null>(null);
   
   useEffect(() => {
     if (current_session && duplicate_groups.length === 0) {
-      loadDuplicates();
+      loadDuplicates(minSize);
     }
   }, [current_session]);
   
-  const loadDuplicates = async () => {
+  const loadDuplicates = async (sizeThreshold = minSize) => {
     if (!current_session) return;
     
     setLoading(true);
+    setError(null);
     try {
-      const groups = await analyzerApi.findDuplicates(current_session.id!, minSize);
+      const groups = await analyzerApi.findDuplicates(current_session.id!, sizeThreshold);
       setDuplicateGroups(groups);
-    } catch (error) {
-      console.error('Failed to load duplicates:', error);
+    } catch (err) {
+      setError(`Failed to load duplicates: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePreview = async (path: string) => {
+    try {
+      await openPath(path);
+    } catch (err) {
+      setError(`Failed to open file: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleOpenFolder = async (path: string) => {
+    try {
+      await revealItemInDir(path);
+    } catch (err) {
+      setError(`Failed to open folder: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const requestCleanup = (method: 'recycle_bin' | 'quarantine') => {
+    if (selectedFiles.size === 0 || !current_session) return;
+    if (settings.confirm_before_cleanup) {
+      setPendingMethod(method);
+      setShowConfirm(true);
+    } else {
+      void confirmCleanup(method);
+    }
+  };
+
+  const confirmCleanup = async (method: 'recycle_bin' | 'quarantine') => {
+    if (!current_session || selectedFiles.size === 0) return;
+    setCleaning(true);
+    setShowConfirm(false);
+    setError(null);
+    try {
+      const fileRequests = Array.from(selectedFiles).map((path) => ({
+        path,
+        rec_type: 'duplicate_files',
+      }));
+      const result = await cleanerApi.cleanupFiles(current_session.id!, fileRequests, method);
+      setCleanupResult(result);
+      setSelectedFiles(new Set());
+      await loadDuplicates(minSize);
+    } catch (err) {
+      setError(`Cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setCleaning(false);
     }
   };
   
@@ -101,7 +162,7 @@ export default function DuplicateFinder() {
         <Copy className="w-16 h-16 text-surface-300 dark:text-surface-600 mb-4" />
         <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">No Active Scan</h2>
         <p className="text-surface-500 dark:text-surface-400 mb-6">Complete a drive scan to find duplicate files</p>
-        <Button onClick={() => window.history.back()} icon={<RefreshCw className="w-4 h-4" />}>
+        <Button onClick={() => navigate('/')} icon={<RefreshCw className="w-4 h-4" />}>
           Back to Dashboard
         </Button>
       </div>
@@ -120,11 +181,15 @@ export default function DuplicateFinder() {
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <label className="text-sm text-surface-600 dark:text-surface-400">Min size:</label>
+              <label htmlFor="duplicate-min-size" className="text-sm text-surface-600 dark:text-surface-400">Min size:</label>
               <select
+                id="duplicate-min-size"
                 value={minSize}
-                onChange={(e) => setMinSize(Number(e.target.value))}
-                onBlur={loadDuplicates}
+                onChange={(e) => {
+                  const nextSize = Number(e.target.value);
+                  setMinSize(nextSize);
+                  void loadDuplicates(nextSize);
+                }}
                 className="px-3 py-1.5 text-sm rounded-lg border border-surface-300 dark:border-surface-600 bg-white dark:bg-surface-800"
               >
                 <option value={1024}>1 KB</option>
@@ -134,11 +199,21 @@ export default function DuplicateFinder() {
                 <option value={1024 * 1024 * 1024}>1 GB</option>
               </select>
             </div>
-            <Button onClick={loadDuplicates} disabled={loading} icon={<RefreshCw className="w-4 h-4" />}>
+            <Button onClick={() => loadDuplicates(minSize)} disabled={loading} icon={<RefreshCw className="w-4 h-4" />}>
               Refresh
             </Button>
           </div>
         </div>
+
+        {error && (
+          <div role="alert" className="mb-4 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+              <span className="text-sm text-red-800 dark:text-red-200">{error}</span>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => loadDuplicates(minSize)}>Retry</Button>
+          </div>
+        )}
         
         {loading ? (
           <Card>
@@ -281,12 +356,14 @@ export default function DuplicateFinder() {
                                     <Button 
                                       variant="ghost" 
                                       size="sm" 
+                                      onClick={() => handlePreview(file.path)}
                                       icon={<Eye className="w-4 h-4" />}
                                       aria-label="Preview"
                                     />
                                     <Button 
                                       variant="ghost" 
                                       size="sm" 
+                                      onClick={() => handleOpenFolder(file.path)}
                                       icon={<FolderOpen className="w-4 h-4" />}
                                       aria-label="Open folder"
                                     />
@@ -305,6 +382,103 @@ export default function DuplicateFinder() {
           </>
         )}
       </div>
+
+      {selectedFiles.size > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 animate-slide-up">
+          <Card className="shadow-xl border-primary-200 dark:border-primary-800">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Trash2 className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                Clean Selected Duplicates
+              </CardTitle>
+              <CardDescription>
+                {selectedFiles.size} duplicate file(s) selected
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button
+                onClick={() => requestCleanup('recycle_bin')}
+                disabled={cleaning}
+                className="w-full justify-start gap-2"
+                icon={<Trash2 className="w-4 h-4" />}
+              >
+                {cleaning ? 'Cleaning...' : 'Move to Recycle Bin (Recommended)'}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => requestCleanup('quarantine')}
+                disabled={cleaning}
+                className="w-full justify-start gap-2"
+                icon={<Download className="w-4 h-4" />}
+              >
+                Move to Quarantine
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => setSelectedFiles(new Set())}
+                className="w-full justify-center"
+              >
+                Clear Selection
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-dup-title">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle id="confirm-dup-title">Confirm Duplicate Cleanup</CardTitle>
+              <CardDescription>
+                Are you sure you want to {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'} {selectedFiles.size} selected duplicate file(s)?
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button
+                onClick={() => confirmCleanup(pendingMethod)}
+                disabled={cleaning}
+                className="w-full"
+                icon={pendingMethod === 'recycle_bin' ? <Trash2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+              >
+                {pendingMethod === 'recycle_bin' ? 'Confirm Move to Recycle Bin' : 'Confirm Move to Quarantine'}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => setShowConfirm(false)}
+                className="w-full"
+              >
+                Cancel
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {cleanupResult && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                {cleanupResult.status === 'completed' ? (
+                  <CheckCircle className="w-5 h-5 text-green-600" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5 text-yellow-600" />
+                )}
+                Cleanup {cleanupResult.status === 'completed' ? 'Completed' : 'Finished with Issues'}
+              </CardTitle>
+              <CardDescription>
+                {cleanupResult.succeeded_count} succeeded, {cleanupResult.failed_count} failed
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={() => setCleanupResult(null)} className="w-full">
+                Close
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

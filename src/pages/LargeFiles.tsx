@@ -1,4 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { 
   File, 
   FolderOpen, 
@@ -6,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -18,6 +21,7 @@ import type { LargeFile } from '@/types';
 import './LargeFiles.css';
 
 export default function LargeFiles() {
+  const navigate = useNavigate();
   const { 
     current_session, 
     large_files, 
@@ -25,6 +29,7 @@ export default function LargeFiles() {
   } = useStore();
   
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [threshold, setThreshold] = useState(100 * 1024 * 1024); // 100 MB
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'size' | 'name' | 'modified' | 'type'>('size');
@@ -34,21 +39,30 @@ export default function LargeFiles() {
   
   useEffect(() => {
     if (current_session && large_files.length === 0) {
-      loadLargeFiles();
+      loadLargeFiles(threshold);
     }
   }, [current_session]);
   
-  const loadLargeFiles = async () => {
+  const loadLargeFiles = async (sizeThreshold = threshold) => {
     if (!current_session) return;
     
     setLoading(true);
+    setError(null);
     try {
-      const files = await analyzerApi.getLargeFiles(current_session.id!, threshold, 500);
+      const files = await analyzerApi.getLargeFiles(current_session.id!, sizeThreshold, 500);
       setLargeFiles(files);
-    } catch (error) {
-      console.error('Failed to load large files:', error);
+    } catch (err) {
+      setError(`Failed to load large files: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenFolder = async (path: string) => {
+    try {
+      await revealItemInDir(path);
+    } catch (err) {
+      setError(`Failed to open folder: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
   
@@ -139,7 +153,7 @@ export default function LargeFiles() {
         <File className="w-16 h-16 text-surface-300 dark:text-surface-600 mb-4" />
         <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">No Active Scan</h2>
         <p className="text-surface-500 dark:text-surface-400 mb-6">Complete a drive scan to see large files</p>
-        <Button onClick={() => window.history.back()} icon={<RefreshCw className="w-4 h-4" />}>
+        <Button onClick={() => navigate('/')} icon={<RefreshCw className="w-4 h-4" />}>
           Back to Dashboard
         </Button>
       </div>
@@ -158,11 +172,15 @@ export default function LargeFiles() {
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <label className="text-sm text-surface-600 dark:text-surface-400">Threshold:</label>
+              <label htmlFor="large-files-threshold" className="text-sm text-surface-600 dark:text-surface-400">Threshold:</label>
               <select
+                id="large-files-threshold"
                 value={threshold}
-                onChange={(e) => setThreshold(Number(e.target.value))}
-                onBlur={loadLargeFiles}
+                onChange={(e) => {
+                  const nextThreshold = Number(e.target.value);
+                  setThreshold(nextThreshold);
+                  void loadLargeFiles(nextThreshold);
+                }}
                 className="px-3 py-1.5 text-sm rounded-lg border border-surface-300 dark:border-surface-600 bg-white dark:bg-surface-800"
               >
                 <option value={100 * 1024 * 1024}>100 MB</option>
@@ -171,7 +189,7 @@ export default function LargeFiles() {
                 <option value={5 * 1024 * 1024 * 1024}>5 GB</option>
               </select>
             </div>
-            <Button onClick={loadLargeFiles} disabled={loading} icon={<RefreshCw className="w-4 h-4" />}>
+            <Button onClick={() => loadLargeFiles(threshold)} disabled={loading} icon={<RefreshCw className="w-4 h-4" />}>
               Refresh
             </Button>
           </div>
@@ -220,6 +238,16 @@ export default function LargeFiles() {
             ))}
           </div>
         </div>
+
+        {error && (
+          <div role="alert" className="mt-4 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+              <span className="text-sm text-red-800 dark:text-red-200">{error}</span>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => loadLargeFiles(threshold)}>Retry</Button>
+          </div>
+        )}
       </div>
       
       {loading ? (
@@ -307,6 +335,10 @@ export default function LargeFiles() {
                       <Button 
                         variant="ghost" 
                         size="sm" 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleOpenFolder(file.path);
+                        }}
                         icon={<FolderOpen className="w-4 h-4" />}
                         aria-label="Open containing folder"
                       />

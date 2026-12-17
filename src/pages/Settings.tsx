@@ -15,11 +15,10 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { settingsApi } from '@/services/api';
-import { cleanerApi } from '@/services/api';
+import { settingsApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import { useTheme } from '@/hooks/useTheme';
-import { validateExcludedPaths } from '@/utils/pathValidation';
+import { validateExcludedPath } from '@/utils/pathValidation';
 import './Settings.css';
 
 export default function Settings() {
@@ -27,12 +26,22 @@ export default function Settings() {
   const { theme, setTheme } = useTheme();
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [excludedPathErrors, setExcludedPathErrors] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [excludedPathErrors, setExcludedPathErrors] = useState<(string | null)[]>([]);
+  const [defaultCleanupMethod, setDefaultCleanupMethod] = useState<'recycle_bin' | 'quarantine'>(() => {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem('spacepilot-cleanup-method') : null;
+    return saved === 'quarantine' ? 'quarantine' : 'recycle_bin';
+  });
   const [quarantineSize, setQuarantineSize] = useState(0);
   const [quarantineLoading, setQuarantineLoading] = useState(false);
   const [quarantineError, setQuarantineError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>('general');
   const [dbActionMessage, setDbActionMessage] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
+
+  const computePathErrors = (paths: string[]): (string | null)[] =>
+    paths.map((p) => validateExcludedPath(p).error);
+
+  const hasPathErrors = excludedPathErrors.some((err) => Boolean(err));
   
   // Refresh quarantine size whenever the settings page becomes active.
   useEffect(() => {
@@ -54,19 +63,23 @@ export default function Settings() {
   };
   
   const handleSave = async () => {
-    const { valid } = validateExcludedPaths(settings.excluded_paths);
-    if (!valid) {
-      setExcludedPathErrors(validateExcludedPaths(settings.excluded_paths).errors);
+    const perPathErrors = computePathErrors(settings.excluded_paths);
+    if (perPathErrors.some((err) => Boolean(err))) {
+      setExcludedPathErrors(perPathErrors);
       return;
     }
     setExcludedPathErrors([]);
+    setSaveError(null);
     setSaving(true);
     try {
-      await settingsApi.updateSettings(settings);
+      const cleanedExcludedPaths = settings.excluded_paths.map((p) => p.trim()).filter(Boolean);
+      const nextSettings = { ...settings, excluded_paths: cleanedExcludedPaths };
+      setSettings(nextSettings);
+      await settingsApi.updateSettings(nextSettings);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (error) {
-      console.error('Failed to save settings:', error);
+      setSaveError(error instanceof Error ? error.message : String(error));
     } finally {
       setSaving(false);
     }
@@ -103,11 +116,6 @@ export default function Settings() {
     }
   };
 
-  const handleClearAllHistory = async () => {
-    if (!window.confirm('Clear all scan history, cleanup history, and quarantine records? This cannot be undone.')) return;
-    setDbActionMessage({ type: 'info', text: 'Clear all history requires backend support (not yet implemented).' });
-  };
-
   const formatBytes = (bytes: number): string => {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -137,11 +145,18 @@ export default function Settings() {
             <span className="text-green-800 dark:text-green-200">Settings saved successfully</span>
           </div>
         )}
+
+        {saveError && (
+          <div role="alert" className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+            <span className="text-red-800 dark:text-red-200 text-sm">Failed to save settings: {saveError}</span>
+          </div>
+        )}
         
         {dbActionMessage && (
           <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${dbActionMessage.type === 'info' ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800' : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'}`}>
             <div className={`w-5 h-5 ${dbActionMessage.type === 'info' ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'}`}>
-              {dbActionMessage.type === 'info' ? <AlertTriangle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+              <AlertTriangle className="w-5 h-5" />
             </div>
             <span className={`text-sm ${dbActionMessage.type === 'info' ? 'text-blue-800 dark:text-blue-400' : 'text-red-800 dark:text-red-400'}`}>
               {dbActionMessage.text}
@@ -211,7 +226,7 @@ export default function Settings() {
                       ].map(option => (
                         <button
                           key={option.value}
-                          onClick={() => setTheme(option.value as any)}
+                          onClick={() => setTheme(option.value as 'dark' | 'light' | 'system')}
                           className={`p-4 rounded-lg border-2 transition-all ${
                             theme === option.value
                               ? 'border-primary-600 bg-primary-50 dark:bg-primary-900/20'
@@ -233,20 +248,17 @@ export default function Settings() {
               <Card>
                 <CardHeader>
                   <CardTitle>Language</CardTitle>
-                  <CardDescription>Select your preferred language</CardDescription>
+                  <CardDescription>Application display language</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <Select
                     value="en"
+                    disabled
                     onChange={() => {}}
                     options={[
-                      { value: 'en', label: 'English' },
-                      { value: 'es', label: 'Español' },
-                      { value: 'fr', label: 'Français' },
-                      { value: 'de', label: 'Deutsch' },
-                      { value: 'ja', label: '日本語' },
-                      { value: 'zh', label: '中文' },
+                      { value: 'en', label: 'English (Default)' },
                     ]}
+                    hint="Additional languages are not yet supported."
                     className="w-64"
                   />
                 </CardContent>
@@ -356,41 +368,42 @@ export default function Settings() {
                 <CardContent>
                   <div className="space-y-2">
                     {settings.excluded_paths.map((path, index) => (
-                      <div key={index} className="flex gap-2">
-                        <Input
-                          value={path}
-                          onChange={(e) => {
-                            const newPaths = [...settings.excluded_paths];
-                            newPaths[index] = e.target.value;
-                            setSettings({ excluded_paths: newPaths });
-                            const { valid, errors } = validateExcludedPaths(newPaths);
-                            setExcludedPathErrors(valid ? [] : errors);
-                          }}
-                          placeholder="C:\\Path\\To\\Exclude"
-                          className="flex-1"
-                          aria-invalid={excludedPathErrors[index] ? 'true' : 'false'}
-                        />
-                        {excludedPathErrors[index] && (
-                          <span className="text-xs text-red-600 dark:text-red-400 mt-1">
-                            {excludedPathErrors[index]}
-                          </span>
-                        )}
-                        <Button variant="ghost" size="sm" onClick={() => {
-                          const newPaths = settings.excluded_paths.filter((_, i) => i !== index);
-                          setSettings({ excluded_paths: newPaths });
-                          const { valid, errors } = validateExcludedPaths(newPaths);
-                          setExcludedPathErrors(valid ? [] : errors);
-                        }} icon={<Trash2 className="w-4 h-4" />} />
+                      <div key={index} className="space-y-1">
+                        <div className="flex gap-2">
+                          <Input
+                            value={path}
+                            onChange={(e) => {
+                              const newPaths = [...settings.excluded_paths];
+                              newPaths[index] = e.target.value;
+                              setSettings({ excluded_paths: newPaths });
+                              setExcludedPathErrors(computePathErrors(newPaths));
+                            }}
+                            placeholder="C:\\Path\\To\\Exclude"
+                            className="flex-1"
+                            error={excludedPathErrors[index] || undefined}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Remove exclusion ${index + 1}`}
+                            onClick={() => {
+                              const newPaths = settings.excluded_paths.filter((_, i) => i !== index);
+                              setSettings({ excluded_paths: newPaths });
+                              setExcludedPathErrors(computePathErrors(newPaths));
+                            }}
+                            icon={<Trash2 className="w-4 h-4" />}
+                          />
+                        </div>
                       </div>
                     ))}
                     <Button variant="secondary" size="sm" onClick={() => {
-                      setSettings({ excluded_paths: [...settings.excluded_paths, ''] });
-                      const { valid, errors } = validateExcludedPaths([...settings.excluded_paths, '']);
-                      setExcludedPathErrors(valid ? [] : errors);
+                      const nextPaths = [...settings.excluded_paths, ''];
+                      setSettings({ excluded_paths: nextPaths });
+                      setExcludedPathErrors(computePathErrors(nextPaths));
                     }} icon={<FolderOpen className="w-4 h-4" />}>
                       Add Exclusion
                     </Button>
-                    {excludedPathErrors.length > 0 && (
+                    {hasPathErrors && (
                       <p className="text-xs text-red-600 dark:text-red-400 mt-2">
                         Fix invalid excluded paths before saving.
                       </p>
@@ -420,15 +433,30 @@ export default function Settings() {
                   </label>
                   
                   <div>
-                    <label className="label">Default Cleanup Method</label>
+                    <label htmlFor="default-cleanup-method" className="label">Default Cleanup Method</label>
                     <Select
-                      value={settings.quarantine_location || 'recycle_bin'}
-                      onChange={(e) => setSettings({ quarantine_location: e.target.value })}
+                      id="default-cleanup-method"
+                      value={defaultCleanupMethod}
+                      onChange={(e) => {
+                        const method = e.target.value === 'quarantine' ? 'quarantine' : 'recycle_bin';
+                        setDefaultCleanupMethod(method);
+                        window.localStorage.setItem('spacepilot-cleanup-method', method);
+                      }}
                       options={[
                         { value: 'recycle_bin', label: 'Recycle Bin (Recommended)' },
                         { value: 'quarantine', label: 'Quarantine Folder' },
                       ]}
                       className="w-64"
+                    />
+                  </div>
+
+                  <div>
+                    <Input
+                      label="Quarantine Folder Location"
+                      value={settings.quarantine_location}
+                      onChange={(e) => setSettings({ quarantine_location: e.target.value })}
+                      placeholder="Default (%APPDATA%\SpacePilot\quarantine)"
+                      className="w-96 max-w-full"
                     />
                   </div>
                   
@@ -565,8 +593,8 @@ export default function Settings() {
                     </Card>
                     <Card className="text-center p-4">
                       <CardContent>
-                        <div className="text-3xl font-bold text-blue-600 dark:text-blue-400">Encrypted</div>
-                        <div className="text-sm text-surface-500 dark:text-surface-400">At Rest</div>
+                        <div className="text-3xl font-bold text-blue-600 dark:text-blue-400">Local Only</div>
+                        <div className="text-sm text-surface-500 dark:text-surface-400">Stored On Device</div>
                       </CardContent>
                     </Card>
                   </div>
@@ -577,9 +605,6 @@ export default function Settings() {
                     </Button>
                     <Button variant="secondary" onClick={handleReindexTables} icon={<Database className="w-4 h-4" />}>
                       Reindex Tables
-                    </Button>
-                    <Button variant="danger" onClick={handleClearAllHistory} icon={<Trash2 className="w-4 h-4" />}>
-                      Clear All History
                     </Button>
                   </div>
                 </CardContent>
@@ -604,8 +629,8 @@ export default function Settings() {
       </div>
       
       <div className="mt-8 flex justify-end gap-3">
-        <Button variant="secondary" onClick={handleSave} disabled={saving || excludedPathErrors.length > 0} icon={<Save className="w-4 h-4" />}>
-          {saving ? 'Saving...' : excludedPathErrors.length > 0 ? 'Fix invalid paths' : 'Save Settings'}
+        <Button variant="secondary" onClick={handleSave} disabled={saving || hasPathErrors} icon={<Save className="w-4 h-4" />}>
+          {saving ? 'Saving...' : hasPathErrors ? 'Fix invalid paths' : 'Save Settings'}
         </Button>
       </div>
     </div>

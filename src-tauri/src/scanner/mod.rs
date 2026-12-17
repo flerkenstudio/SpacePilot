@@ -4,10 +4,10 @@ pub mod progress;
 pub use progress::ProgressTracker;
 
 use crate::models::*;
+use crate::safety::{get_file_index, SafetyEngine};
 use crate::storage::Database;
 use anyhow::Result;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 use walkdir::WalkDir;
@@ -27,19 +27,6 @@ fn is_reparse_point(path: &std::path::Path) -> bool {
 #[cfg(not(windows))]
 fn is_reparse_point(_path: &std::path::Path) -> bool {
     false
-}
-
-/// Windows file index (inode) for hard-link awareness.
-/// Returns 0 on non-Windows platforms where file_index is not available.
-#[cfg(target_os = "windows")]
-fn file_index_of(metadata: &std::fs::Metadata) -> u64 {
-    use std::os::windows::fs::MetadataExt;
-    metadata.file_index()
-}
-
-#[cfg(not(target_os = "windows"))]
-fn file_index_of(_metadata: &std::fs::Metadata) -> u64 {
-    0
 }
 
 /// Compute BLAKE3 content hash of a file for change detection.
@@ -66,7 +53,6 @@ fn compute_content_hash(path: &std::path::Path) -> Option<String> {
 pub struct Scanner {
     db: Arc<Database>,
     progress_tx: mpsc::UnboundedSender<ScanProgress>,
-    cancel_rx: Arc<RwLock<Option<mpsc::UnboundedReceiver<()>>>>,
     is_cancelled: Arc<RwLock<bool>>,
 }
 
@@ -75,11 +61,10 @@ impl Scanner {
         db: Arc<Database>,
         progress_tx: mpsc::UnboundedSender<ScanProgress>,
     ) -> (Self, mpsc::UnboundedSender<()>) {
-        let (cancel_tx, cancel_rx) = mpsc::unbounded_channel();
+        let (cancel_tx, _cancel_rx) = mpsc::unbounded_channel();
         let scanner = Self {
             db,
             progress_tx,
-            cancel_rx: Arc::new(RwLock::new(Some(cancel_rx))),
             is_cancelled: Arc::new(RwLock::new(false)),
         };
         (scanner, cancel_tx)
@@ -140,6 +125,9 @@ impl Scanner {
             None
         };
 
+        let settings = self.db.get_user_settings().await.unwrap_or_default();
+        let safety = SafetyEngine::new();
+
         for drive_letter in &drive_letters {
             if self.is_cancelled().await {
                 session.status = ScanSessionStatus::Cancelled;
@@ -153,15 +141,16 @@ impl Scanner {
                     session_id,
                     scan_type,
                     previous_records.as_ref(),
+                    &settings,
+                    &safety,
                 )
                 .await?;
 
+            session.total_files += files.len() as u64;
+            session.total_directories += folders.len() as u64;
             all_files.extend(files);
             all_folders.extend(folders);
             total_errors += errors;
-
-            session.total_files += all_files.len() as u64;
-            session.total_directories += all_folders.len() as u64;
         }
 
         // For incremental scans: detect deleted and renamed files.
@@ -271,6 +260,8 @@ impl Scanner {
         session_id: i64,
         scan_type: ScanType,
         previous_records: Option<&HashMap<String, FileRecord>>,
+        settings: &UserSettings,
+        safety: &SafetyEngine,
     ) -> Result<(Vec<FileRecord>, Vec<FolderRecord>, u64)> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
@@ -284,7 +275,7 @@ impl Scanner {
             .same_file_system(true)
             .into_iter();
 
-        for entry in walker.filter_entry(|e| !self.should_skip_entry(e)) {
+        for entry in walker.filter_entry(|e| !self.should_skip_entry(e, settings, safety)) {
             if self.is_cancelled().await {
                 break;
             }
@@ -397,7 +388,7 @@ impl Scanner {
                                         parent_path,
                                         drive_letter,
                                         scan_session_id: session_id,
-                                        file_index: file_index_of(&metadata),
+                                        file_index: get_file_index(path),
                                         content_hash: reuse_hash,
                                     });
                                     continue;
@@ -443,7 +434,7 @@ impl Scanner {
                             parent_path,
                             drive_letter,
                             scan_session_id: session_id,
-                            file_index: file_index_of(&metadata),
+                            file_index: get_file_index(path),
                             content_hash,
                         });
                     }
@@ -476,7 +467,7 @@ impl Scanner {
     }
 
     fn calculate_folder_sizes(&self, folders: &mut [FolderRecord], files: &[FileRecord]) {
-        let mut folder_map: std::collections::HashMap<String, usize> = folders
+        let folder_map: std::collections::HashMap<String, usize> = folders
             .iter()
             .enumerate()
             .map(|(i, f)| (f.path.clone(), i))
@@ -514,15 +505,30 @@ impl Scanner {
         }
     }
 
-    fn should_skip_entry(&self, entry: &walkdir::DirEntry) -> bool {
+    fn should_skip_entry(
+        &self,
+        entry: &walkdir::DirEntry,
+        settings: &UserSettings,
+        safety: &SafetyEngine,
+    ) -> bool {
         let path = entry.path();
 
         if is_reparse_point(path) {
             return true;
         }
 
+        let path_str = path.to_string_lossy();
+        if safety.is_path_excluded(&path_str, &settings.excluded_paths) {
+            return true;
+        }
+
+        if !settings.scan_system_files && entry.depth() > 0 && safety.is_system_directory(&path_str)
+        {
+            return true;
+        }
+
         if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name.starts_with('.') && name != "." && name != ".." {
+            if !settings.scan_hidden_files && name.starts_with('.') && name != "." && name != ".." {
                 return true;
             }
 
@@ -569,10 +575,10 @@ fn categorize_file(extension: &str) -> FileCategory {
         "exe" | "msi" | "dll" | "sys" | "bat" | "cmd" | "ps1" | "app" | "apk" | "deb" | "rpm" => {
             FileCategory::Applications
         }
-        "rs" | "py" | "js" | "ts" | "jsx" | "tsx" | "java" | "cpp" | "c" | "h" | "hpp" | "cs"
-        | "go" | "rb" | "php" | "swift" | "kt" | "scala" | "clj" | "hs" | "ml" | "fs" | "vb"
-        | "sql" | "html" | "css" | "scss" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini"
-        | "cfg" | "conf" | "sh" | "bash" | "zsh" | "fish" | "dockerfile" | "makefile" | "cmake"
+        "rs" | "py" | "js" | "jsx" | "tsx" | "java" | "cpp" | "c" | "h" | "hpp" | "cs" | "go"
+        | "rb" | "php" | "swift" | "kt" | "scala" | "clj" | "hs" | "ml" | "fs" | "vb" | "sql"
+        | "html" | "css" | "scss" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "cfg"
+        | "conf" | "sh" | "bash" | "zsh" | "fish" | "dockerfile" | "makefile" | "cmake"
         | "gradle" | "maven" | "npm" | "yarn" | "pnpm" | "cargo" => FileCategory::Development,
         "tmp" | "temp" | "cache" | "log" | "bak" | "old" | "dmp" | "crashdump" => {
             FileCategory::Temporary

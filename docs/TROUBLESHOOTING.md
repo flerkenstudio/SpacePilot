@@ -1,179 +1,80 @@
 # SpacePilot Troubleshooting Guide
 
-## Build Issues
+## Build Issues (Windows)
 
-### Rust Build Blocked by Code Integrity (Windows)
+### `error: linker 'link.exe' not found`
+**Cause:** Cargo was invoked from a standard shell without the MSVC C++ Build Tools environment initialized.
 
-**Symptom:**
+**Solution:** Run Cargo / `npx tauri build` from a **Developer PowerShell for VS** or call `vcvars64.bat` first:
+```cmd
+call "C:\Program Files (x86)\Microsoft Visual Studio\...\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 ```
-error: failed to run custom build command for `serde`
-Caused by: could not execute process ...\build_script_build
-Caused by: An Application Control policy has blocked this file. (os error 4551)
+Ensure the **Desktop development with C++** workload is installed.
+
+### `'eslint' / 'vitest' / 'tsc' is not recognized` or Missing `@rollup/rollup-win32-x64-msvc`
+**Cause:** `node_modules/` was installed in WSL/Linux and lacks Windows `.bin/*.cmd` shims and Windows Rollup native bindings.
+
+**Solution:** Reinstall dependencies natively on Windows:
+```powershell
+npm ci
 ```
 
-**Cause:** Windows Code Integrity / AppLocker / WDAC policy blocks execution of unsigned Cargo build scripts compiled at build time.
+### Rust Build Blocked by Windows Code Integrity Policy
+**Symptom:** `An Application Control policy has blocked this file. (os error 4551)` on `build_script_build.exe`.
+
+**Cause:** Enterprise WDAC / AppLocker / Code Integrity policy blocks unsigned Cargo build scripts.
 
 **Solutions:**
-1. Build on a Windows machine without Code Integrity restrictions
-2. Request IT administrator exception for Code Integrity Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}` covering:
-   - `%USERPROFILE%\.cargo\*`
-   - `%TEMP%\cargo-install*`
-   - Project `target\debug\build\*`
-3. Use GitHub Actions CI/CD for Windows builds
+1. Build on a machine without Code Integrity restrictions, or
+2. Request an administrator policy exception for `%USERPROFILE%\.cargo\*`, `%TEMP%\cargo-install*`, and `<repo>\src-tauri\target\debug\build\*`.
 
-**Note:** This does NOT affect WSL/Ubuntu builds. Code Integrity does not apply inside WSL.
-
-### Missing Tauri CLI
-
-**Symptom:**
-```
-error: no such command: `tauri`
+### Missing `WebView2` Runtime
+```powershell
+winget install Microsoft.WebView2Runtime
 ```
 
-**Solution:**
-```bash
-cargo install tauri-cli --version "^2"
-```
+---
 
-### Missing Linux Build Dependencies
+## Build Issues (Linux / WSL2)
 
-**Symptom:**
-```
-Package gtk+-3.0 was not found in the pkg-config search path
-```
-
-**Solution:**
+### Missing GTK / WebKitGTK Libraries
 ```bash
 sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev build-essential
 ```
 
-### Frontend Build Fails
+### GUI Fails to Launch in WSL2 (`failed to open /dev/dri/card0`)
+**Cause:** WSL2 does not provide GPU passthrough for WebKitGTK through WSLg. Run and test the desktop GUI natively on Windows.
 
-**Symptom:**
-```
-ERESOLVE unable to resolve dependency tree
-```
-
-**Solution:**
-```bash
-npm ci  # Use ci instead of install to respect package-lock.json
-```
-Do not use `--legacy-peer-deps` or `--force` as this may break dependency resolution.
-
-### Missing icon.ico for Windows Installer
-
-**Symptom:**
-```
-Error: Unable to find icon file: icons/icon.ico
-```
-
-**Cause:** `tauri.conf.json` references `icons/icon.ico` for NSIS/MSI installer icons, but only 1x1 pixel PNG placeholders exist in `src-tauri/icons/`.
-
-**Solution:** Provide a valid `src-tauri/icons/icon.ico` (at least 32x32, preferably 256x256) before building Windows installers.
+---
 
 ## Runtime Issues
 
-### Application Fails to Launch (WSL2)
-
-**Symptom:**
-```
-MESA-EGL: warning: failed to open /dev/dri/card0: Permission denied
-TU: error: failed to open device /dev/dri/renderD128
-```
-
-**Cause:** WSL2 does not provide GPU passthrough for WebKitGTK through WSLg. The WebView cannot initialize a GL context.
-
-**Workaround:** None available in WSL2. Test on a native Windows host for GUI verification.
-
-**Note:** This does not affect code correctness. The Rust backend, Tauri framework, and database all initialize correctly. Only the GUI rendering is blocked.
-
 ### Drive Not Detected
-
-**Cause:** Drive may not be mounted, accessible, or may be a network/removable drive excluded by default settings.
-
-**Solution:**
-1. Check drive is mounted and accessible
-2. Verify Settings > Include removable drives / Include network drives
-3. Use Refresh Drive button to re-enumerate
+1. Verify the drive is mounted and accessible in Windows Explorer.
+2. Check **Settings > Scan Behavior** if scanning removable or network drives.
+3. Click **Refresh** on the Dashboard.
 
 ### Scan Slow on Large Drives
+1. Use **Quick** scan mode (metadata only, skips BLAKE3 content hashing).
+2. Add large/irrelevant directories to **Settings > Excluded Paths**.
+3. Use **Incremental** scan mode for follow-up scans.
 
-**Cause:** First scan performs full recursive traversal with BLAKE3 hashing.
+### Protected File Cleanup Rejected
+Cleanup is intentionally blocked by `SafetyEngine` for protected paths (`C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, `NTUSER.DAT*`, `UsrClass.dat*`), reparse points/symlinks/junctions, and user-excluded paths.
 
-**Solution:**
-1. Use Quick scan mode (metadata only, no content hashing)
-2. Exclude large directories in Settings > Excluded Paths
-3. Subsequent scans can use incremental mode
+### Smart App Control Blocks Unsigned Installer
+If the installer is unsigned (`certificateThumbprint: null`), Windows Smart App Control may block execution. Sign the installer with a valid Authenticode certificate before distribution—do not disable Smart App Control.
 
-### Files Not Moved to Recycle Bin
-
-**Cause:** `SHFileOperationW` may fail due to quota limits, permissions, or path issues.
-
-**Solution:**
-1. Check Recycle Bin quota settings
-2. Verify file is not in a protected directory
-3. Check cleanup operation history for error details
-
-### Database Not Initialized
-
-**Symptom:**
-```
-Could not determine config directory
-```
-
-**Cause:** `directories::ProjectDirs` cannot determine the data directory.
-
-**Solution:** Ensure `XDG_DATA_HOME` is set on Linux, or run on Windows where `%APPDATA%` is available.
+---
 
 ## Database Issues
 
-### Migration Failures
-
-**Symptom:**
-```
-column already exists
-```
-
-**Cause:** Migrations already applied; re-running on existing database.
-
-**Solution:** Migrations use `IF NOT EXISTS` and `ALTER TABLE ADD COLUMN IF NOT EXISTS` patterns. Delete the database file and restart if migration state is corrupted.
-
 ### Database Location
+- **Windows**: `%APPDATA%\SpacePilot\spacepilot.db`
+- **Linux**: `$XDG_DATA_HOME/spacepilot/spacepilot.db`
 
-- Windows: `%APPDATA%\SpacePilot\spacepilot.db`
-- Linux: `$XDG_DATA_HOME/com.spacepilot.SpacePilot/spacepilot.db`
+### Resetting a Corrupted Database
+Close SpacePilot, remove or rename `spacepilot.db` (and `-wal` / `-shm` files), and relaunch to re-run SQLx migrations cleanly.
 
-### VACUUM and REINDEX
-
-Both are safe, non-destructive operations exposed via Settings page:
-- `VACUUM` — Reclaims database file space
-- `REINDEX` — Rebuilds all indexes
-
-## Security Issues
-
-### Smart App Control Blocks Installer
-
-**Cause:** Unsigned installer (no code signing certificate).
-
-**Solution:** Obtain an Authenticode code-signing certificate and set `certificateThumbprint` in `tauri.conf.json`. Do not disable Smart App Control.
-
-### Protected File Cleanup Attempted
-
-**Behavior:** Cleanup is rejected by SafetyEngine. Protected paths include:
-- `C:\Windows` and subdirectories
-- `C:\Program Files`, `C:\Program Files (x86)`
-- `C:\ProgramData`
-- `pagefile.sys`, `hiberfil.sys`, `swapfile.sys` (any drive)
-- `NTUSER.DAT*`, `UsrClass.dat*` (user profile)
-
-This is expected behavior — protected files cannot become cleanup candidates.
-
-## Getting Help
-
-Check the following documentation:
-- `BUILD.md` — Build instructions
-- `ARCHITECTURE.md` — Technical deep-dive
-- `SECURITY.md` — Security model
-- `WINDOWS_COMPATIBILITY_AUDIT.md` — Windows compatibility status
-- `TEST_REPORT.md` — Test results
-- `FINAL_COMPLETION_REPORT.md` — Completion status
+### Maintenance
+Use **VACUUM** and **REINDEX** in **Settings > Storage** to reclaim space and rebuild SQLite indexes.

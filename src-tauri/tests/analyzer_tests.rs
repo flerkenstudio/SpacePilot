@@ -2,26 +2,24 @@
 // Analyzer Integration Tests
 // Tests for the storage analyzer and recommendation engine
 
-use spacepilot::analyzer::{
-    analyze_storage, find_duplicates, generate_recommendations, get_large_files,
-};
+use spacepilot::analyzer::Analyzer;
 use spacepilot::models::*;
-use spacepilot::storage::initialize_database;
-use spacepilot::storage::Database;
+use spacepilot::storage::{initialize_database_at, Database};
 use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Arc as StdArc;
 use tempfile::tempdir;
-use tokio::sync::mpsc;
-use tokio::sync::RwLock;
+
+async fn isolated_db() -> (tempfile::TempDir, Arc<Database>) {
+    let dir = tempdir().expect("create temp dir");
+    let pool = initialize_database_at(&dir.path().join("spacepilot.db"))
+        .await
+        .expect("Failed to initialize isolated database");
+    (dir, Arc::new(Database::new(pool)))
+}
 
 #[tokio::test]
 async fn test_analyze_storage() {
-    let db = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(db));
+    let (_db_dir, db) = isolated_db().await;
 
     // Create a test scan session
     let session = ScanSession {
@@ -34,6 +32,7 @@ async fn test_analyze_storage() {
         total_directories: 5,
         total_size: 1000000,
         error_count: 0,
+        scan_type: ScanType::Full,
     };
 
     let session_id = db.create_scan_session(&session).await.unwrap();
@@ -55,6 +54,7 @@ async fn test_analyze_storage() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -71,6 +71,7 @@ async fn test_analyze_storage() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -87,13 +88,17 @@ async fn test_analyze_storage() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
     ];
 
     db.insert_file_records(&files).await.unwrap();
 
     // Test category stats
-    let stats = analyze_storage(&db, session_id).await.unwrap();
+    let stats = Analyzer::new(db.clone())
+        .analyze_storage(session_id)
+        .await
+        .unwrap();
     assert!(!stats.is_empty());
 
     let images_stat = stats
@@ -120,10 +125,7 @@ async fn test_analyze_storage() {
 
 #[tokio::test]
 async fn test_get_large_files() {
-    let db = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(db));
+    let (_db_dir, db) = isolated_db().await;
 
     let session = ScanSession {
         id: None,
@@ -135,6 +137,7 @@ async fn test_get_large_files() {
         total_directories: 2,
         total_size: 1000000000,
         error_count: 0,
+        scan_type: ScanType::Full,
     };
 
     let session_id = db
@@ -148,6 +151,7 @@ async fn test_get_large_files() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -169,6 +173,7 @@ async fn test_get_large_files() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -185,6 +190,7 @@ async fn test_get_large_files() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -201,13 +207,15 @@ async fn test_get_large_files() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
     ];
 
     db.insert_file_records(&files).await.unwrap();
 
     // Test with 1GB threshold
-    let large_files = get_large_files(&db, session_id, 1_000_000_000, 10)
+    let large_files = Analyzer::new(db.clone())
+        .find_large_files(session_id, 1_000_000_000, 10)
         .await
         .unwrap();
     assert_eq!(large_files.len(), 2);
@@ -217,7 +225,8 @@ async fn test_get_large_files() {
     assert_eq!(large_files[1].size, 2_000_000_000);
 
     // Test with 3GB threshold
-    let large_files = get_large_files(&db, session_id, 3_000_000_000, 10)
+    let large_files = Analyzer::new(db.clone())
+        .find_large_files(session_id, 3_000_000_000, 10)
         .await
         .unwrap();
     assert_eq!(large_files.len(), 1);
@@ -226,10 +235,7 @@ async fn test_get_large_files() {
 
 #[tokio::test]
 async fn test_find_duplicates() {
-    let db = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(db));
+    let (_db_dir, db) = isolated_db().await;
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -242,6 +248,7 @@ async fn test_find_duplicates() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -277,6 +284,7 @@ async fn test_find_duplicates() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -293,6 +301,7 @@ async fn test_find_duplicates() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -309,23 +318,21 @@ async fn test_find_duplicates() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
     ];
-
-    let db = Arc::new(initialize_database().await.unwrap());
-    let db = Arc::new(Database::new(db));
-
-    // We need to use the same db instance
-    // Actually we need to use the same db for insert and find
-    // Let me restructure this test
+    db.insert_file_records(&files).await.unwrap();
+    let dups = Analyzer::new(db.clone())
+        .find_duplicates(session_id, 1)
+        .await
+        .unwrap();
+    assert_eq!(dups.len(), 1);
+    assert_eq!(dups[0].file_count, 2);
 }
 
 #[tokio::test]
 async fn test_generate_recommendations() {
-    let db = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(db));
+    let (_db_dir, db) = isolated_db().await;
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -338,6 +345,7 @@ async fn test_generate_recommendations() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -401,6 +409,7 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         // Cache file
         FileRecord {
@@ -418,6 +427,7 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         // Crash dump
         FileRecord {
@@ -435,6 +445,7 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         // Old log
         FileRecord {
@@ -452,6 +463,7 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         // Browser cache
         FileRecord {
@@ -469,6 +481,7 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         // Recycle bin
         FileRecord {
@@ -486,40 +499,35 @@ async fn test_generate_recommendations() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
-        },
-        // Empty folder (folder record)
-        FolderRecord {
-            id: None,
-            path: empty_folder.to_string_lossy().to_string(),
-            name: "empty_folder".to_string(),
-            size: 0,
-            file_count: 0,
-            directory_count: 0,
-            modified_at: chrono::Utc::now().timestamp() - 86400 * 30, // 30 days ago
-            parent_path: temp_dir.path().to_string_lossy().to_string(),
-            drive_letter: "C".to_string(),
-            scan_session_id: session_id,
+            content_hash: None,
         },
     ];
 
-    let db = Arc::new(initialize_database().await.unwrap());
-    let db = Arc::new(Database::new(db));
+    db.insert_file_records(&files).await.unwrap();
+    db.insert_folder_records(&[FolderRecord {
+        id: None,
+        path: empty_folder.to_string_lossy().to_string(),
+        name: "empty_folder".to_string(),
+        size: 0,
+        file_count: 0,
+        directory_count: 0,
+        modified_at: chrono::Utc::now().timestamp() - 86400 * 30, // 30 days ago
+        parent_path: temp_dir.path().to_string_lossy().to_string(),
+        drive_letter: "C".to_string(),
+        scan_session_id: session_id,
+    }])
+    .await
+    .unwrap();
 
-    // We need to insert using the same db instance
-    // This test needs to be restructured to use the same db
-    // For now, let's just verify the function compiles and runs
-
-    let recommendations = generate_recommendations(&db, session_id).await;
-    // The test will pass if it compiles and runs without panic
-    assert!(recommendations.is_ok() || recommendations.is_err());
+    let recommendations = Analyzer::new(db.clone())
+        .generate_recommendations(session_id)
+        .await;
+    assert!(recommendations.is_ok());
 }
 
 #[tokio::test]
 async fn test_recommendation_risk_levels() {
-    let db = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(db));
+    let (_db_dir, db) = isolated_db().await;
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -532,6 +540,7 @@ async fn test_recommendation_risk_levels() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -561,6 +570,7 @@ async fn test_recommendation_risk_levels() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -577,13 +587,13 @@ async fn test_recommendation_risk_levels() {
             drive_letter: "C".to_string(),
             scan_session_id: session_id,
             file_index: 0,
+            content_hash: None,
         },
     ];
 
-    let db = Arc::new(initialize_database().await.unwrap());
-    let db = Arc::new(Database::new(db));
-
-    // Test would need to use the same db instance
-    // This is a compilation test
-    let _recommendations = generate_recommendations(&db, session_id).await;
+    db.insert_file_records(&files).await.unwrap();
+    let _recommendations = Analyzer::new(db.clone())
+        .generate_recommendations(session_id)
+        .await
+        .unwrap();
 }

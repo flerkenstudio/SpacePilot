@@ -1,4 +1,3 @@
-use crate::models::*;
 use crate::storage::Database;
 use anyhow::Result;
 use sqlx::Row;

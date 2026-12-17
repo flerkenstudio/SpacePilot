@@ -96,13 +96,6 @@ async fn find_temporary_files(db: &Database, scan_session_id: i64) -> Result<Vec
         return Ok(Vec::new());
     }
 
-    let file_count = files.len();
-    let description = format!(
-        "Found {} temporary files ({})",
-        file_count,
-        format_bytes(total_size)
-    );
-
     let mut recs = Vec::new();
     for (path, name, size, modified_at, parent_path) in files {
         let age_days = (chrono::Utc::now().timestamp() - modified_at) / 86400;
@@ -656,7 +649,6 @@ async fn find_duplicate_files(db: &Database, scan_session_id: i64) -> Result<Vec
                         let potential_reclaimable = size * (files.len() as u64 - 1);
 
                         duplicate_groups.push(DuplicateGroup {
-                            id: None,
                             hash,
                             size,
                             file_count: files.len() as u32,
@@ -723,7 +715,6 @@ struct DuplicateFile {
 
 #[derive(Debug, Clone)]
 struct DuplicateGroup {
-    id: Option<i64>,
     hash: String,
     size: u64,
     file_count: u32,

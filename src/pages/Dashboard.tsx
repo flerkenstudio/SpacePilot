@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   HardDrive, 
@@ -14,9 +14,8 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
-import { drivesApi, scannerApi } from '@/services/api';
+import { drivesApi, historyApi, scannerApi } from '@/services/api';
 import { useStore } from '@/store';
-import type { UnlistenFn } from '@/types';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -28,7 +27,7 @@ export default function Dashboard() {
     setSelectedDrives, 
     toggleDrive,
     scan_progress,
-    setScanProgress,
+    current_session,
     setCurrentSession,
     is_scanning,
     setIsScanning,
@@ -37,48 +36,10 @@ export default function Dashboard() {
   } = useStore();
   
   const [loading, setLoading] = useState(true);
-  const unlistenRefs = useRef<UnlistenFn[]>([]);
   
   useEffect(() => {
     loadDrives();
     loadLastScan();
-    
-    const setupListeners = async () => {
-      const unlistenProgress = await scannerApi.onScanProgress((progress) => {
-        setScanProgress(progress);
-      });
-      unlistenRefs.current.push(unlistenProgress);
-      
-      const unlistenCompleted = await scannerApi.onScanCompleted((session) => {
-        setCurrentSession(session);
-        setIsScanning(false);
-      });
-      unlistenRefs.current.push(unlistenCompleted);
-      
-      const unlistenError = await scannerApi.onScanError((error) => {
-        setLastError(`Scan error: ${error}`);
-        setIsScanning(false);
-      });
-      unlistenRefs.current.push(unlistenError);
-      
-      const unlistenCancelled = await scannerApi.onScanCancelled(() => {
-        setIsScanning(false);
-      });
-      unlistenRefs.current.push(unlistenCancelled);
-    };
-    
-    setupListeners();
-    
-    return () => {
-      unlistenRefs.current.forEach((unlisten) => {
-        try {
-          unlisten();
-        } catch (e) {
-          // Ignore cleanup errors
-        }
-      });
-      unlistenRefs.current = [];
-    };
   }, []);
   
   const loadDrives = async () => {
@@ -101,7 +62,15 @@ export default function Dashboard() {
   };
   
   const loadLastScan = async () => {
-    // Would load from history
+    if (current_session) return;
+    try {
+      const history = await historyApi.getScanHistory(1);
+      if (history.length > 0) {
+        setCurrentSession(history[0]);
+      }
+    } catch {
+      // Ignore history load error on initial dashboard load
+    }
   };
   
   const handleScanAll = async () => {
@@ -129,10 +98,11 @@ export default function Dashboard() {
   
   const startScan = async (driveLetters: string[]) => {
     try {
-      setIsScanning(true);
       resetScanData();
+      setIsScanning(true);
       const session = await scannerApi.startScan(driveLetters);
       setCurrentSession(session);
+      setIsScanning(false);
       navigate('/drives');
     } catch (error) {
       setLastError(`Scan failed: ${error}`);
@@ -321,72 +291,81 @@ export default function Dashboard() {
           </Button>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-surface-200 dark:border-surface-700">
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Drive</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Label</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Type</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">File System</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Usage</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Status</th>
-                  <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {drives.map((drive) => (
-                  <tr key={drive.letter} className="border-b border-surface-100 dark:border-surface-800 hover:bg-surface-50 dark:hover:bg-surface-800/50">
-                    <td className="p-4 font-mono text-lg font-medium">{drive.letter}:</td>
-                    <td className="p-4">{drive.label || '—'}</td>
-                    <td className="p-4">
-                      <Badge variant={getDriveTypeColor(drive.drive_type) as any}>
-                        {getDriveTypeLabel(drive.drive_type)}
-                      </Badge>
-                    </td>
-                    <td className="p-4 font-mono text-sm">{drive.filesystem || '—'}</td>
-                    <td className="p-4">
-                      <div className="w-48">
-                        <Progress 
-                          value={drive.used_space} 
-                          max={drive.total_space} 
-                          showLabel 
-                          size="sm"
-                        />
-                      </div>
-                    </td>
-                    <td className="p-4">
-                      {drive.is_accessible ? (
-                        <Badge variant="green">Accessible</Badge>
-                      ) : (
-                        <Badge variant="red">Inaccessible</Badge>
-                      )}
-                    </td>
-                    <td className="p-4">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={selected_drives.includes(drive.letter)}
-                          onChange={() => toggleDrive(drive.letter)}
-                          disabled={!drive.is_accessible || drive.drive_type !== 'fixed'}
-                          className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
-                        />
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          onClick={() => navigate(`/drives?drive=${drive.letter}`)}
-                          disabled={!drive.is_accessible}
-                          icon={<ExternalLink className="w-4 h-4" />}
-                        >
-                          Analyze
-                        </Button>
-                      </div>
-                    </td>
+          {drives.length === 0 ? (
+            <div className="py-12 text-center px-4">
+              <HardDrive className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-3" />
+              <p className="text-surface-600 dark:text-surface-400 font-medium">No drives detected</p>
+              <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">Click Refresh to check for connected drives</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-surface-200 dark:border-surface-700">
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Drive</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Label</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Type</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">File System</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Usage</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Status</th>
+                    <th className="text-left p-4 font-medium text-surface-500 dark:text-surface-400">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {drives.map((drive) => (
+                    <tr key={drive.letter} className="border-b border-surface-100 dark:border-surface-800 hover:bg-surface-50 dark:hover:bg-surface-800/50">
+                      <td className="p-4 font-mono text-lg font-medium">{drive.letter}:</td>
+                      <td className="p-4">{drive.label || '—'}</td>
+                      <td className="p-4">
+                        <Badge variant={getDriveTypeColor(drive.drive_type) as any}>
+                          {getDriveTypeLabel(drive.drive_type)}
+                        </Badge>
+                      </td>
+                      <td className="p-4 font-mono text-sm">{drive.filesystem || '—'}</td>
+                      <td className="p-4">
+                        <div className="w-48">
+                          <Progress 
+                            value={drive.used_space} 
+                            max={drive.total_space} 
+                            showLabel 
+                            size="sm"
+                          />
+                        </div>
+                      </td>
+                      <td className="p-4">
+                        {drive.is_accessible ? (
+                          <Badge variant="green">Accessible</Badge>
+                        ) : (
+                          <Badge variant="red">Inaccessible</Badge>
+                        )}
+                      </td>
+                      <td className="p-4">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selected_drives.includes(drive.letter)}
+                            onChange={() => toggleDrive(drive.letter)}
+                            disabled={!drive.is_accessible || drive.drive_type !== 'fixed'}
+                            aria-label={`Select drive ${drive.letter}`}
+                            className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                          />
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            onClick={() => navigate(`/drives?drive=${drive.letter}`)}
+                            disabled={!drive.is_accessible}
+                            icon={<ExternalLink className="w-4 h-4" />}
+                          >
+                            Analyze
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

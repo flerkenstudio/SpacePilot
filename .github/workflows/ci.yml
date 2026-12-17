@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  lint-and-changed-files:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.changes.outputs.frontend }}
+      rust: ${{ steps.changes.outputs.rust }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Detect changed paths
+        id: changes
+        run: |
+          git fetch origin ${{ github.base_ref || github.ref }} --depth 1 || true
+          FRONTEND=0; RUST=0
+          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -E '^(package.json|package-lock.json|src/|vite.config.ts|tsconfig|tailwind|postcss|eslint|vitest)' | grep -q .; then FRONTEND=1; fi
+          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -E '^(src-tauri/|Cargo\.toml)' | grep -q .; then RUST=1; fi
+          # On push to master with no base ref, run everything
+          if [ "${{ github.event_name }}" = "push" ]; then FRONTEND=1; RUST=1; fi
+          echo "frontend=$FRONTEND" >> $GITHUB_OUTPUT
+          echo "rust=$RUST" >> $GITHUB_OUTPUT
+
+  frontend:
+    name: Frontend (Linux)
+    needs: lint-and-changed-files
+    if: needs.lint-and-changed-files.outputs.frontend == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript strict check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Run tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  rust:
+    name: Rust (Linux)
+    needs: lint-and-changed-files
+    if: needs.lint-and-changed-files.outputs.rust == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: fmt, clippy
+      - name: Rustfmt check
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: Cargo check
+        working-directory: src-tauri
+        run: cargo check
+      - name: Run tests
+        working-directory: src-tauri
+        run: cargo test
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets
+      - name: Release build
+        working-directory: src-tauri
+        run: cargo build --release
+
+  windows:
+    name: Windows compilation check
+    needs: lint-and-changed-files
+    if: needs.lint-and-changed-files.outputs.rust == '1'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          target: x86_64-pc-windows-msvc
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Frontend production build
+        run: npm run build
+      - name: Rust check for Windows MSVC
+        working-directory: src-tauri
+        run: cargo check --target x86_64-pc-windows-msvc

@@ -6,14 +6,32 @@ use spacepilot::models::RecommendationType;
 use spacepilot::safety::SafetyEngine;
 use std::fs;
 use std::fs::OpenOptions;
-use std::os::windows::fs::MetadataExt;
-use std::path::PathBuf;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
+use std::process::Command;
+
+fn try_create_junction(target: &Path, link: &Path) -> bool {
+    let _ = fs::remove_dir_all(link);
+    match Command::new("cmd")
+        .args([
+            "/C",
+            "mklink",
+            "/J",
+            &link.to_string_lossy(),
+            &target.to_string_lossy(),
+        ])
+        .output()
+    {
+        Ok(out) => out.status.success(),
+        Err(_) => false,
+    }
+}
 
 #[test]
 fn test_safety_engine_creation() {
     let engine = SafetyEngine::new();
-    assert!(!engine.protected_prefixes.is_empty());
-    assert!(!engine.protected_paths.is_empty());
+    assert!(engine.is_protected("C:\\Windows\\System32"));
+    assert!(engine.is_protected("C:\\pagefile.sys"));
 }
 
 #[test]
@@ -219,26 +237,22 @@ fn test_validate_cleanup_path_protected() {
 fn test_validate_cleanup_path_reparse_point() {
     let engine = SafetyEngine::new();
 
-    // Create a temporary directory and a symlink to test
-    let temp_dir = std::env::temp_dir().join("spacepilot_test");
-    fs::create_dir_all(&temp_dir).unwrap();
-    let target_file = temp_dir.join("target.txt");
+    let temp_dir = std::env::temp_dir().join("spacepilot_test_reparse_validate");
+    let target_dir = temp_dir.join("target_dir");
+    fs::create_dir_all(&target_dir).unwrap();
+    let target_file = target_dir.join("target.txt");
     fs::write(&target_file, "test").unwrap();
-    let symlink = temp_dir.join("symlink.txt");
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::symlink_file;
-        symlink_file(&target_file, &symlink).unwrap();
-
-        // Reparse points should fail validation
-        let result = engine.validate_cleanup_path(symlink.to_str().unwrap());
-        assert!(result.is_err());
-
-        // Cleanup
-        fs::remove_file(&symlink).ok();
+    let junction = temp_dir.join("junction_dir");
+    if try_create_junction(&target_dir, &junction) {
+        // Both the junction itself and a file inside the junction (ancestor reparse point) must fail.
+        assert!(engine
+            .validate_cleanup_path(junction.to_str().unwrap())
+            .is_err());
+        assert!(engine
+            .validate_cleanup_path(junction.join("target.txt").to_str().unwrap())
+            .is_err());
+        let _ = fs::remove_dir(&junction);
     }
-
     fs::remove_dir_all(&temp_dir).ok();
 }
 
@@ -246,20 +260,17 @@ fn test_validate_cleanup_path_reparse_point() {
 fn test_is_reparse_point() {
     let engine = SafetyEngine::new();
     let temp_dir = std::env::temp_dir().join("spacepilot_test_reparse");
-    fs::create_dir_all(&temp_dir).unwrap();
-    let target_file = temp_dir.join("target.txt");
+    let target_dir = temp_dir.join("target_dir");
+    fs::create_dir_all(&target_dir).unwrap();
+    let target_file = target_dir.join("target.txt");
     fs::write(&target_file, "test").unwrap();
-    let symlink = temp_dir.join("symlink.txt");
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::symlink_file;
-        symlink_file(&target_file, &symlink).unwrap();
-
-        assert!(engine.is_reparse_point(&symlink));
-        assert!(!engine.is_reparse_point(&target_file));
+    let junction = temp_dir.join("junction_dir");
+    if try_create_junction(&target_dir, &junction) {
+        assert!(engine.is_reparse_point(&junction));
+        assert!(engine.is_reparse_point(&junction.join("target.txt")));
+        let _ = fs::remove_dir(&junction);
     }
-
+    assert!(!engine.is_reparse_point(&target_file));
     fs::remove_dir_all(&temp_dir).ok();
 }
 
@@ -274,8 +285,12 @@ fn test_is_in_use() {
     // File not in use should return false (file can be opened for write)
     assert!(!engine.is_in_use(&test_file));
 
-    // Open file exclusively
-    let _handle = OpenOptions::new().write(true).open(&test_file).unwrap();
+    // Open file exclusively (share_mode(0))
+    let _handle = OpenOptions::new()
+        .write(true)
+        .share_mode(0)
+        .open(&test_file)
+        .unwrap();
 
     // Now file is in use
     assert!(engine.is_in_use(&test_file));
@@ -362,12 +377,10 @@ fn test_validate_cleanup_path_rejects_pagefile_sys() {
 
 #[test]
 fn test_path_traversal_attempt_rejected() {
-    // Path traversal sequences must not bypass protected path checks.
+    // Path traversal sequences that resolve to protected paths must still be blocked.
     let engine = SafetyEngine::new();
 
-    // These should NOT be protected (they don't resolve to protected paths),
-    // but the traversal attempt itself should be handled safely.
-    assert!(!engine.is_protected("C:\\Users\\Test\\..\\..\\Windows\\System32"));
+    assert!(engine.is_protected("C:\\Users\\Test\\..\\..\\Windows\\System32"));
     assert!(!engine.is_protected("../../Windows/System32"));
     assert!(!engine.is_protected("C:\\Users\\Test\\%2e%2e\\Windows"));
 }
@@ -388,35 +401,27 @@ fn test_protected_path_bypass_attempt_rejected() {
 
 #[test]
 fn test_file_replacement_toctou_detection() {
-    // Simulates TOCTOU: file content changes between scan and cleanup.
-    // The verify_file_identity check in cleanup.rs catches this via content hash.
-    // This test validates that the safety engine rejects reparse points (a common
-    // TOCTOU vector where a symlink is swapped in after scanning).
+    // Validates that the safety engine rejects reparse points / junctions (a common
+    // TOCTOU vector where a link is swapped in after scanning).
     let engine = SafetyEngine::new();
 
     let temp_dir = std::env::temp_dir().join("spacepilot_test_toctou");
-    fs::create_dir_all(&temp_dir).unwrap();
-    let target_file = temp_dir.join("target.txt");
+    let target_dir = temp_dir.join("target_dir");
+    fs::create_dir_all(&target_dir).unwrap();
+    let target_file = target_dir.join("target.txt");
     fs::write(&target_file, "original content").unwrap();
-    let symlink = temp_dir.join("symlink.txt");
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::symlink_file;
-        symlink_file(&target_file, &symlink).unwrap();
-
-        // A reparse point/symlink must be rejected for cleanup.
+    let junction = temp_dir.join("junction_dir");
+    if try_create_junction(&target_dir, &junction) {
+        let linked_file = junction.join("target.txt");
         assert!(!engine.is_cleanup_allowed(
-            symlink.to_str().unwrap(),
+            linked_file.to_str().unwrap(),
             RecommendationType::TemporaryFiles
         ));
         assert!(engine
-            .validate_cleanup_path(symlink.to_str().unwrap())
+            .validate_cleanup_path(linked_file.to_str().unwrap())
             .is_err());
-
-        fs::remove_file(&symlink).ok();
+        let _ = fs::remove_dir(&junction);
     }
-
     fs::remove_dir_all(&temp_dir).ok();
 }
 

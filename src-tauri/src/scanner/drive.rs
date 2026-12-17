@@ -2,13 +2,13 @@ use crate::models::*;
 use anyhow::Result;
 
 #[cfg(target_os = "windows")]
+use std::ffi::OsStr;
+#[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
 #[cfg(target_os = "windows")]
-use windows::Win32::Foundation::*;
+use windows::core::PCWSTR;
 #[cfg(target_os = "windows")]
 use windows::Win32::Storage::FileSystem::*;
-#[cfg(target_os = "windows")]
-use windows::Win32::System::Threading::*;
 
 pub fn get_drives() -> Result<Vec<Drive>> {
     #[cfg(target_os = "windows")]
@@ -74,10 +74,10 @@ pub fn get_drive_info(letter: &str) -> Result<Drive> {
     let drive_type = unsafe { GetDriveTypeW(PCWSTR(root_wide.as_ptr())) };
 
     let drive_type_enum = match drive_type {
-        DRIVE_FIXED => DriveType::Fixed,
-        DRIVE_REMOVABLE => DriveType::Removable,
-        DRIVE_REMOTE => DriveType::Network,
-        DRIVE_CDROM => DriveType::CdRom,
+        3 => DriveType::Fixed,     // DRIVE_FIXED
+        2 => DriveType::Removable, // DRIVE_REMOVABLE
+        4 => DriveType::Network,   // DRIVE_REMOTE
+        5 => DriveType::CdRom,     // DRIVE_CDROM
         _ => DriveType::Unknown,
     };
 
@@ -126,7 +126,7 @@ pub fn get_drive_info(letter: &str) -> Result<Drive> {
     let is_system_drive = is_system_drive(&letter);
 
     Ok(Drive {
-        letter,
+        letter: letter.to_string(),
         label,
         filesystem,
         total_space: total_bytes,

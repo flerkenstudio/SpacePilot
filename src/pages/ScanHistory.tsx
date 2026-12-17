@@ -24,6 +24,7 @@ export default function ScanHistory() {
   const [cleanupHistory, setCleanupHistory] = useState<CleanupOperation[]>([]);
   const [quarantineRecords, setQuarantineRecords] = useState<QuarantineRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
   const [restoreMessage, setRestoreMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'scans' | 'cleanups' | 'quarantine'>('scans');
@@ -35,6 +36,7 @@ export default function ScanHistory() {
   
   const loadHistory = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [scans, cleanups, quarantine] = await Promise.all([
         historyApi.getScanHistory(50),
@@ -44,8 +46,8 @@ export default function ScanHistory() {
       setScanHistory(scans);
       setCleanupHistory(cleanups);
       setQuarantineRecords(quarantine);
-    } catch (error) {
-      console.error('Failed to load history:', error);
+    } catch (err) {
+      setError(`Failed to load history: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
@@ -108,6 +110,16 @@ export default function ScanHistory() {
         <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-2">Scan History</h1>
         <p className="text-surface-500 dark:text-surface-400">View past scans, cleanup operations, and quarantined files</p>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-6 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+            <span className="text-sm text-red-800 dark:text-red-200">{error}</span>
+          </div>
+          <Button variant="ghost" size="sm" onClick={loadHistory}>Retry</Button>
+        </div>
+      )}
       
       <div className="flex gap-2 mb-6 border-b border-surface-200 dark:border-surface-700">
         {[
@@ -146,7 +158,7 @@ export default function ScanHistory() {
                 <HardDrive className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-4" />
                 <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-2">No scan history</h3>
                 <p className="text-surface-500 dark:text-surface-400 mb-4">Start a scan from the Dashboard to see history here</p>
-                <Button onClick={() => window.history.back()} icon={<HardDrive className="w-4 h-4" />}>
+                <Button onClick={() => navigate('/')} icon={<HardDrive className="w-4 h-4" />}>
                   Go to Dashboard
                 </Button>
               </CardContent>
@@ -157,11 +169,13 @@ export default function ScanHistory() {
               return (
                 <Card key={session.id} className="scan-entry">
                   <CardHeader className="p-4">
-                    <button
-                      onClick={() => setExpandedScan(isExpanded ? null : session.id!)}
-                      className="w-full flex items-center justify-between gap-4 text-left"
-                    >
-                      <div className="flex items-center gap-4 flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedScan(isExpanded ? null : session.id!)}
+                        aria-expanded={isExpanded}
+                        className="flex items-center gap-4 flex-1 min-w-0 text-left"
+                      >
                         <ChevronDown className={`w-5 h-5 text-surface-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                         <HardDrive className="w-6 h-6 text-primary-600 dark:text-primary-400" />
                         <div className="flex-1 min-w-0">
@@ -180,13 +194,13 @@ export default function ScanHistory() {
                             {session.error_count > 0 && ` • ${session.error_count} errors`}
                           </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
+                      </button>
+                      <div className="flex items-center gap-2 flex-shrink-0">
                         <Button variant="ghost" size="sm" onClick={() => handleViewScan(session)} icon={<Eye className="w-4 h-4" />}>
                           View
                         </Button>
                       </div>
-                    </button>
+                    </div>
                   </CardHeader>
                   
                   {isExpanded && (

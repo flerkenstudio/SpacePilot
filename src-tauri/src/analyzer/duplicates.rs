@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::Path;
 
 const PARTIAL_HASH_SIZE: usize = 64 * 1024;
 
@@ -91,13 +90,9 @@ pub async fn find_duplicates(
                         // Calculate reclaimable space accounting for hard links
                         // Files with the same file_index are hard links to the same data
                         let mut unique_inodes = HashSet::new();
-                        let mut reclaimable_files = 0u64;
 
                         for file in &files {
-                            if unique_inodes.insert(file.file_index) {
-                                // This is a unique inode (not a hard link to an already counted file)
-                                reclaimable_files += 1;
-                            }
+                            unique_inodes.insert(file.file_index);
                         }
 
                         // We can reclaim space for all but one copy per unique inode

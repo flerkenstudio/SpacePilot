@@ -1,6 +1,6 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Toaster } from '@/components/ui/Toaster';
 import Layout from '@/layouts/Layout';
 import Dashboard from '@/pages/Dashboard';
 import DriveAnalysis from '@/pages/DriveAnalysis';
@@ -10,6 +10,8 @@ import LargeFiles from '@/pages/LargeFiles';
 import ScanHistory from '@/pages/ScanHistory';
 import Settings from '@/pages/Settings';
 import { useTheme } from '@/hooks/useTheme';
+import { settingsApi } from '@/services/api';
+import { useStore } from '@/store';
 import './App.css';
 
 const queryClient = new QueryClient({
@@ -22,10 +24,26 @@ const queryClient = new QueryClient({
 });
 
 function App() {
-  const { initializeTheme } = useTheme();
-  
-  initializeTheme();
-  
+  useTheme();
+  const setSettings = useStore((state) => state.setSettings);
+
+  useEffect(() => {
+    let active = true;
+    settingsApi
+      .getSettings()
+      .then((backendSettings) => {
+        if (active && backendSettings) {
+          setSettings(backendSettings);
+        }
+      })
+      .catch(() => {
+        // Ignore when backend is unavailable (e.g., browser preview)
+      });
+    return () => {
+      active = false;
+    };
+  }, [setSettings]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -38,9 +56,9 @@ function App() {
             <Route path="/large-files" element={<LargeFiles />} />
             <Route path="/history" element={<ScanHistory />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
-        <Toaster />
       </BrowserRouter>
     </QueryClientProvider>
   );

@@ -3,16 +3,24 @@
 // Tests for the database layer and migrations
 
 use spacepilot::models::*;
-use spacepilot::storage::{initialize_database, Database};
+use spacepilot::storage::{initialize_database_at, Database};
+use sqlx::Row;
 use std::sync::Arc;
+use tempfile::tempdir;
 use tokio;
+
+async fn isolated_db() -> (tempfile::TempDir, sqlx::SqlitePool) {
+    let dir = tempdir().expect("create temp dir");
+    let pool = initialize_database_at(&dir.path().join("spacepilot.db"))
+        .await
+        .expect("Failed to initialize isolated database");
+    (dir, pool)
+}
 
 #[tokio::test]
 async fn test_database_initialization() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Database::new(pool);
+    let (_dir, pool) = isolated_db().await;
+    let db = Database::new(pool.clone());
 
     // Database should be initialized with all tables
     // Verify by querying sqlite_master
@@ -38,10 +46,8 @@ async fn test_database_initialization() {
 
 #[tokio::test]
 async fn test_scan_session_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     // Create
     let session = ScanSession {
@@ -54,6 +60,7 @@ async fn test_scan_session_crud() {
         total_directories: 50,
         total_size: 10_000_000,
         error_count: 0,
+        scan_type: ScanType::Full,
     };
 
     let session_id = db.create_scan_session(&session).await.unwrap();
@@ -83,10 +90,8 @@ async fn test_scan_session_crud() {
 
 #[tokio::test]
 async fn test_file_records_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -99,6 +104,7 @@ async fn test_file_records_crud() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -120,6 +126,7 @@ async fn test_file_records_crud() {
             drive_letter: "C".to_string(),
             scan_session_id: 1,
             file_index: 0,
+            content_hash: None,
         },
         FileRecord {
             id: None,
@@ -136,6 +143,7 @@ async fn test_file_records_crud() {
             drive_letter: "C".to_string(),
             scan_session_id: 1,
             file_index: 0,
+            content_hash: None,
         },
     ];
 
@@ -154,10 +162,8 @@ async fn test_file_records_crud() {
 
 #[tokio::test]
 async fn test_folder_records_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -170,6 +176,7 @@ async fn test_folder_records_crud() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -202,10 +209,8 @@ async fn test_folder_records_crud() {
 
 #[tokio::test]
 async fn test_recommendations_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -218,6 +223,7 @@ async fn test_recommendations_crud() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -250,10 +256,8 @@ async fn test_recommendations_crud() {
 
 #[tokio::test]
 async fn test_cleanup_operations_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -266,6 +270,7 @@ async fn test_cleanup_operations_crud() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -307,10 +312,8 @@ async fn test_cleanup_operations_crud() {
 
 #[tokio::test]
 async fn test_cleanup_items_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -323,6 +326,7 @@ async fn test_cleanup_items_crud() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -370,7 +374,7 @@ async fn test_cleanup_items_crud() {
 
     let rows = sqlx::query("SELECT COUNT(*) as count FROM cleanup_items WHERE operation_id = ?")
         .bind(1)
-        .fetch_one(pool)
+        .fetch_one(&pool)
         .await
         .unwrap();
 
@@ -380,10 +384,40 @@ async fn test_cleanup_items_crud() {
 
 #[tokio::test]
 async fn test_quarantine_records_crud() {
-    let pool = initialize_database()
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
+
+    let session_id = db
+        .create_scan_session(&ScanSession {
+            id: None,
+            drive_letters: vec!["C".to_string()],
+            started_at: chrono::Utc::now().timestamp(),
+            completed_at: None,
+            status: ScanSessionStatus::Completed,
+            total_files: 1,
+            total_directories: 0,
+            total_size: 1024,
+            error_count: 0,
+            scan_type: ScanType::Full,
+        })
         .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+        .unwrap();
+
+    let op_id = db
+        .create_cleanup_operation(&CleanupOperation {
+            id: None,
+            scan_session_id: session_id,
+            started_at: chrono::Utc::now().timestamp(),
+            completed_at: None,
+            status: CleanupStatus::Completed,
+            total_selected: 1,
+            total_size: 1024,
+            succeeded_count: 1,
+            failed_count: 0,
+            method: CleanupMethod::Quarantine,
+        })
+        .await
+        .unwrap();
 
     let records = vec![QuarantineRecord {
         id: None,
@@ -392,7 +426,7 @@ async fn test_quarantine_records_crud() {
         name: "test.txt".to_string(),
         size: 1024,
         deleted_at: chrono::Utc::now().timestamp(),
-        cleanup_operation_id: 1,
+        cleanup_operation_id: op_id,
         metadata: None,
     }];
 
@@ -407,10 +441,8 @@ async fn test_quarantine_records_crud() {
 
 #[tokio::test]
 async fn test_user_settings_crud() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     // Get default settings
     let settings = db.get_user_settings().await.unwrap();
@@ -452,16 +484,14 @@ async fn test_user_settings_crud() {
 
 #[tokio::test]
 async fn test_database_migrations() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     // Verify migration ran by checking for trigger
     let triggers = sqlx::query(
         "SELECT name FROM sqlite_master WHERE type='trigger' AND name='update_user_settings_timestamp'"
     )
-    .fetch_all(pool)
+    .fetch_all(&pool)
     .await
     .unwrap();
 
@@ -470,7 +500,7 @@ async fn test_database_migrations() {
     // Verify indexes exist
     let indexes =
         sqlx::query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'")
-            .fetch_all(pool)
+            .fetch_all(&pool)
             .await
             .unwrap();
 
@@ -499,10 +529,8 @@ async fn test_database_migrations() {
 
 #[tokio::test]
 async fn test_foreign_key_constraints() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -515,6 +543,7 @@ async fn test_foreign_key_constraints() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -535,6 +564,7 @@ async fn test_foreign_key_constraints() {
         drive_letter: "C".to_string(),
         scan_session_id: 1,
         file_index: 0,
+        content_hash: None,
     }])
     .await
     .unwrap();
@@ -542,14 +572,14 @@ async fn test_foreign_key_constraints() {
     // Delete session should cascade delete file records
     sqlx::query("DELETE FROM scan_sessions WHERE id = ?")
         .bind(1)
-        .execute(pool)
+        .execute(&pool)
         .await
         .unwrap();
 
     let count: i64 =
         sqlx::query("SELECT COUNT(*) as count FROM file_records WHERE scan_session_id = ?")
             .bind(1)
-            .fetch_one(pool)
+            .fetch_one(&pool)
             .await
             .unwrap()
             .get("count");
@@ -559,10 +589,8 @@ async fn test_foreign_key_constraints() {
 
 #[tokio::test]
 async fn test_transaction_rollback() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
-    let db = Arc::new(Database::new(pool));
+    let (_dir, pool) = isolated_db().await;
+    let db = Arc::new(Database::new(pool.clone()));
 
     let session_id = db
         .create_scan_session(&ScanSession {
@@ -575,6 +603,7 @@ async fn test_transaction_rollback() {
             total_directories: 0,
             total_size: 0,
             error_count: 0,
+            scan_type: ScanType::Full,
         })
         .await
         .unwrap();
@@ -612,7 +641,7 @@ async fn test_transaction_rollback() {
     let count: i64 =
         sqlx::query("SELECT COUNT(*) as count FROM file_records WHERE scan_session_id = ?")
             .bind(1)
-            .fetch_one(pool)
+            .fetch_one(&pool)
             .await
             .unwrap()
             .get("count");
@@ -622,13 +651,11 @@ async fn test_transaction_rollback() {
 
 #[tokio::test]
 async fn test_wal_mode_enabled() {
-    let pool = initialize_database()
-        .await
-        .expect("Failed to initialize database");
+    let (_dir, pool) = isolated_db().await;
 
     // Check WAL mode is enabled
     let row = sqlx::query("PRAGMA journal_mode")
-        .fetch_one(pool)
+        .fetch_one(&pool)
         .await
         .unwrap();
 

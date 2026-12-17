@@ -1,0 +1,318 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { useStore } from '@/store';
+import Layout from '@/layouts/Layout';
+import SmartCleanup from '@/pages/SmartCleanup';
+import DuplicateFinder from '@/pages/DuplicateFinder';
+import LargeFiles from '@/pages/LargeFiles';
+import Settings from '@/pages/Settings';
+import { analyzerApi, cleanerApi, settingsApi } from '@/services/api';
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
+
+vi.mock('@tauri-apps/plugin-opener', () => ({
+  openPath: vi.fn().mockResolvedValue(undefined),
+  revealItemInDir: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@/services/api', () => ({
+  drivesApi: {
+    getDrives: vi.fn().mockResolvedValue([]),
+    getDriveInfo: vi.fn().mockResolvedValue(null),
+  },
+  scannerApi: {
+    startScan: vi.fn(),
+    cancelScan: vi.fn(),
+    onScanProgress: vi.fn().mockResolvedValue(() => {}),
+    onScanCompleted: vi.fn().mockResolvedValue(() => {}),
+    onScanError: vi.fn().mockResolvedValue(() => {}),
+    onScanCancelled: vi.fn().mockResolvedValue(() => {}),
+  },
+  analyzerApi: {
+    analyzeStorage: vi.fn().mockResolvedValue([]),
+    getLargeFiles: vi.fn().mockResolvedValue([]),
+    findDuplicates: vi.fn().mockResolvedValue([]),
+    getFolderTree: vi.fn().mockResolvedValue([]),
+    getExtensionStats: vi.fn().mockResolvedValue([]),
+  },
+  recommendationsApi: {
+    getRecommendations: vi.fn().mockResolvedValue([]),
+  },
+  cleanerApi: {
+    cleanupFiles: vi.fn().mockResolvedValue({
+      id: 1,
+      scan_session_id: 1,
+      started_at: 1000,
+      status: 'completed',
+      total_selected: 1,
+      total_size: 1000,
+      succeeded_count: 1,
+      failed_count: 0,
+      method: 'recycle_bin',
+    }),
+    restoreFromQuarantine: vi.fn().mockResolvedValue(undefined),
+    getQuarantineSize: vi.fn().mockResolvedValue(0),
+    clearQuarantine: vi.fn().mockResolvedValue(0),
+  },
+  historyApi: {
+    getScanHistory: vi.fn().mockResolvedValue([]),
+    getCleanupHistory: vi.fn().mockResolvedValue([]),
+    getQuarantineRecords: vi.fn().mockResolvedValue([]),
+  },
+  settingsApi: {
+    getSettings: vi.fn().mockResolvedValue(null),
+    updateSettings: vi.fn().mockResolvedValue(undefined),
+    vacuumDatabase: vi.fn().mockResolvedValue(undefined),
+    reindexDatabase: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
+const baseSession = {
+  id: 1,
+  drive_letters: ['C'],
+  started_at: 1000,
+  status: 'completed' as const,
+  total_files: 10,
+  total_directories: 2,
+  total_size: 5000,
+  error_count: 0,
+};
+
+describe('Frontend Regression Tests', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    useStore.setState({
+      drives: [],
+      selected_drives: [],
+      scan_progress: null,
+      current_session: baseSession,
+      category_stats: [],
+      large_files: [],
+      duplicate_groups: [],
+      recommendations: [],
+      selected_recommendations: new Set(),
+      cleanup_history: [],
+      settings: {
+        theme: 'dark',
+        scan_hidden_files: false,
+        scan_system_files: false,
+        excluded_paths: [],
+        large_file_thresholds: [100 * 1024 * 1024],
+        include_removable_drives: false,
+        include_network_drives: false,
+        auto_refresh_drives: true,
+        quarantine_location: '',
+        max_quarantine_size: 10 * 1024 * 1024 * 1024,
+        confirm_before_cleanup: true,
+        show_protected_files: false,
+      },
+      is_scanning: false,
+      last_error: null,
+    });
+  });
+
+  describe('Layout global error banner', () => {
+    it('renders last_error and dismisses it on click', () => {
+      useStore.getState().setLastError('Disk read failure');
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/" element={<div>Home</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Disk read failure');
+      fireEvent.click(screen.getByLabelText('Dismiss error'));
+      expect(useStore.getState().last_error).toBeNull();
+    });
+  });
+
+  describe('SmartCleanup', () => {
+    it('selects all eligible filtered items via store and shows confirmation modal when confirm_before_cleanup is true', async () => {
+      useStore.getState().setRecommendations([
+        {
+          id: 1,
+          rec_type: 'temporary_files',
+          path: 'C:\\Temp\\a.tmp',
+          name: 'a.tmp',
+          size: 1024,
+          category: 'temporary',
+          risk_level: 'green',
+          reason: 'Temp',
+          description: 'Temp',
+          estimated_reclaimable: 1024,
+          is_eligible: true,
+          scan_session_id: 1,
+        },
+        {
+          id: 2,
+          rec_type: 'app_cache',
+          path: 'C:\\Windows\\protected.sys',
+          name: 'protected.sys',
+          size: 2048,
+          category: 'system',
+          risk_level: 'red',
+          reason: 'Protected',
+          description: 'Protected',
+          estimated_reclaimable: 0,
+          is_eligible: false,
+          scan_session_id: 1,
+        },
+      ]);
+
+      render(
+        <MemoryRouter>
+          <SmartCleanup />
+        </MemoryRouter>
+      );
+
+      const selectAllCheckbox = screen.getByLabelText('Select all filtered recommendations');
+      fireEvent.click(selectAllCheckbox);
+
+      expect(useStore.getState().selected_recommendations.has(1)).toBe(true);
+      expect(useStore.getState().selected_recommendations.has(2)).toBe(false);
+
+      fireEvent.click(screen.getByText('Move to Recycle Bin (Recommended)'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(cleanerApi.cleanupFiles).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText('Confirm Move to Recycle Bin'));
+      await waitFor(() => {
+        expect(cleanerApi.cleanupFiles).toHaveBeenCalledWith(
+          1,
+          [{ path: 'C:\\Temp\\a.tmp', rec_type: 'temporary_files' }],
+          'recycle_bin'
+        );
+      });
+    });
+  });
+
+  describe('DuplicateFinder', () => {
+    it('reloads on minSize change, wires Preview/Open folder, and cleans selected duplicates', async () => {
+      const sampleGroups = [
+        {
+          id: 1,
+          hash: 'abcdef1234567890abcdef',
+          size: 2048,
+          file_count: 2,
+          potential_reclaimable: 2048,
+          files: [
+            { path: 'C:\\Docs\\orig.txt', name: 'orig.txt', size: 2048, modified_at: 1000, hash: 'abcdef' },
+            { path: 'C:\\Docs\\copy.txt', name: 'copy.txt', size: 2048, modified_at: 1000, hash: 'abcdef' },
+          ],
+        },
+      ];
+      vi.mocked(analyzerApi.findDuplicates).mockResolvedValue(sampleGroups);
+      useStore.getState().setDuplicateGroups(sampleGroups);
+
+      render(
+        <MemoryRouter>
+          <DuplicateFinder />
+        </MemoryRouter>
+      );
+
+      fireEvent.change(screen.getByLabelText('Min size:'), { target: { value: String(1024 * 1024) } });
+      await waitFor(() => {
+        expect(analyzerApi.findDuplicates).toHaveBeenCalledWith(1, 1024 * 1024);
+      });
+
+      // Expand group
+      const expandButtons = screen.getAllByRole('button');
+      fireEvent.click(expandButtons[1]);
+
+      fireEvent.click(screen.getAllByLabelText('Preview')[0]);
+      expect(openPath).toHaveBeenCalledWith('C:\\Docs\\orig.txt');
+
+      fireEvent.click(screen.getAllByLabelText('Open folder')[0]);
+      expect(revealItemInDir).toHaveBeenCalledWith('C:\\Docs\\orig.txt');
+
+      fireEvent.click(screen.getByText('Select Duplicates'));
+      fireEvent.click(screen.getByText('Move to Recycle Bin (Recommended)'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Confirm Move to Recycle Bin'));
+
+      await waitFor(() => {
+        expect(cleanerApi.cleanupFiles).toHaveBeenCalledWith(
+          1,
+          [{ path: 'C:\\Docs\\copy.txt', rec_type: 'duplicate_files' }],
+          'recycle_bin'
+        );
+      });
+    });
+  });
+
+  describe('LargeFiles', () => {
+    it('reloads on threshold change and wires Open containing folder', async () => {
+      const sampleLargeFiles = [
+        {
+          path: 'C:\\Videos\\movie.mkv',
+          name: 'movie.mkv',
+          size: 500 * 1024 * 1024,
+          extension: 'mkv',
+          category: 'videos' as const,
+          modified_at: 1000,
+          parent_path: 'C:\\Videos',
+        },
+      ];
+      vi.mocked(analyzerApi.getLargeFiles).mockResolvedValue(sampleLargeFiles);
+      useStore.getState().setLargeFiles(sampleLargeFiles);
+
+      render(
+        <MemoryRouter>
+          <LargeFiles />
+        </MemoryRouter>
+      );
+
+      fireEvent.change(screen.getByLabelText('Threshold:'), { target: { value: String(500 * 1024 * 1024) } });
+      await waitFor(() => {
+        expect(analyzerApi.getLargeFiles).toHaveBeenCalledWith(1, 500 * 1024 * 1024, 500);
+      });
+
+      fireEvent.click(screen.getByLabelText('Open containing folder'));
+      expect(revealItemInDir).toHaveBeenCalledWith('C:\\Videos\\movie.mkv');
+    });
+  });
+
+  describe('Settings', () => {
+    it('does not overwrite quarantine_location with cleanup method and aligns excludedPathErrors per index', async () => {
+      useStore.getState().setSettings({
+        excluded_paths: ['', 'C:\\Windows'],
+        quarantine_location: 'D:\\Quarantine',
+      });
+
+      render(
+        <MemoryRouter>
+          <Settings />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByText('Cleanup'));
+      fireEvent.change(screen.getByLabelText('Default Cleanup Method'), { target: { value: 'quarantine' } });
+      expect(useStore.getState().settings.quarantine_location).toBe('D:\\Quarantine');
+
+      fireEvent.click(screen.getByText('Scanning'));
+      const inputs = screen.getAllByPlaceholderText('C:\\\\Path\\\\To\\\\Exclude');
+      fireEvent.change(inputs[1], { target: { value: 'C:\\Windows\\System32' } });
+      expect(screen.getByText('System paths cannot be excluded')).toBeInTheDocument();
+    });
+
+    it('surfaces save errors when updateSettings rejects', async () => {
+      vi.mocked(settingsApi.updateSettings).mockRejectedValueOnce(new Error('DB write failed'));
+
+      render(
+        <MemoryRouter>
+          <Settings />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByText('Save Settings'));
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to save settings: DB write failed');
+      });
+    });
+  });
+});

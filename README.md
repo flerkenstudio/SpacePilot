@@ -32,7 +32,27 @@ A privacy-first, offline desktop application that helps you understand what's co
 
 ## Screenshots
 
-Screenshots were not captured during this release cycle due to WSL2 GPU limitations preventing the desktop GUI from launching. See `docs/SCREENSHOT_INDEX.md` for details.
+The following genuine screenshot was captured from the running SpacePilot desktop application:
+
+![SpacePilot Dashboard](docs/screenshots/dashboard.png)
+
+### Screenshot status
+
+| Screenshot | Status | Notes |
+|------------|--------|-------|
+| `docs/screenshots/dashboard.png` | CAPTURED | Genuine screenshot from the running application |
+| `docs/screenshots/drive-analysis.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/smart-cleanup.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/duplicate-finder.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/large-files.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/scan-history.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/settings.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/cleanup-preview.png` | BLOCKED | Requires a Windows host with the GUI launched |
+
+The desktop GUI could not be launched in this environment (OpenCode runs in WSL2,
+which has no Windows GUI / WebView2 access), so the remaining screenshots could
+not be captured. No AI-generated or fake screenshots were manufactured. See
+`docs/SCREENSHOT_INDEX.md` for the full capture procedure for a Windows host.
 
 ## Installation
 
@@ -160,12 +180,21 @@ cargo tauri build
 Output: `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`
 
 ### Windows Installer (MSI + NSIS)
-Windows installers can only be generated on a Windows host. See `WINDOWS_COMPATIBILITY_AUDIT.md` for exact requirements and blockers.
 
-**Blockers for Windows release:**
-1. Missing `src-tauri/icons/icon.ico` (required by `tauri.conf.json`)
-2. Windows Code Integrity policy blocks native cargo builds
-3. No code-signing certificate (Smart App Control may block unsigned installer)
+Windows installers are generated on a Windows host (or via a Windows CI runner).
+See `WINDOWS_COMPATIBILITY_AUDIT.md` for exact requirements and blockers.
+
+**Windows packaging status:**
+- `src-tauri/icons/icon.ico` (multi-resolution) is present and referenced by
+  `tauri.conf.json`.
+- Genuine MSI + NSIS installers at version `1.0.1` have been generated and
+  SHA-256 validated as build artifacts (`src-tauri/target/release/bundle/`).
+  They are attached to the `v1.0.1` GitHub pre-release (not yet published to a
+  stable release pending Windows GUI/runtime verification).
+- Installers are **not code-signed** (`certificateThumbprint` is `null`). Smart
+  App Control / Windows Defender may show a warning for unsigned installers on
+  some systems. All Windows security protections (Smart App Control, WDAC,
+  AppLocker, Defender) were left intact; none were disabled.
 
 ## Documentation
 
@@ -177,9 +206,13 @@ Windows installers can only be generated on a Windows host. See `WINDOWS_COMPATI
 | `docs/SCREENSHOT_INDEX.md` | Screenshot requirements |
 | `docs/TROUBLESHOOTING.md` | Common issues and solutions |
 | `BUILD.md` | Detailed build instructions |
-| `SECURITY.md` | Security model |
+| `docs/SECURITY.md` | Security model |
 | `WINDOWS_COMPATIBILITY_AUDIT.md` | Windows compatibility status |
 | `TEST_REPORT.md` | Detailed test report |
+| `CHANGELOG.md` | Versioned change history |
+| `LICENSE` | Proprietary license |
+| `docs/HANDOVER_AND_CONTINUATION_REPORT.md` | Antigravity handover and OpenCode continuation record |
+| `docs/RELEASE_READINESS_AUDIT.md` | Pre-release readiness audit |
 | `FINAL_COMPLETION_REPORT.md` | Completion status |
 
 ## Roadmap

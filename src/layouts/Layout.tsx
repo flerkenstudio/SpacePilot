@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { 
   HardDrive, 
   Trash2, 
@@ -13,9 +13,14 @@ import {
   Sun,
   Moon,
   Monitor,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useTheme } from '@/hooks/useTheme';
+import { useStore } from '@/store';
+import { scannerApi } from '@/services/api';
+import type { UnlistenFn } from '@/types';
 import './Layout.css';
 
 const navigation = [
@@ -32,6 +37,69 @@ export default function Layout() {
   const location = useLocation();
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
+  const {
+    last_error,
+    setLastError,
+    setScanProgress,
+    setCurrentSession,
+    setIsScanning,
+  } = useStore();
+  const unlistenRefs = useRef<UnlistenFn[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const setupListeners = async () => {
+      try {
+        const unlistenProgress = await scannerApi.onScanProgress((progress) => {
+          if (active) setScanProgress(progress);
+        });
+        const unlistenCompleted = await scannerApi.onScanCompleted((session) => {
+          if (active) {
+            setCurrentSession(session);
+            setIsScanning(false);
+          }
+        });
+        const unlistenError = await scannerApi.onScanError((error) => {
+          if (active) {
+            setLastError(`Scan error: ${error}`);
+            setIsScanning(false);
+          }
+        });
+        const unlistenCancelled = await scannerApi.onScanCancelled(() => {
+          if (active) setIsScanning(false);
+        });
+        if (active) {
+          unlistenRefs.current = [
+            unlistenProgress,
+            unlistenCompleted,
+            unlistenError,
+            unlistenCancelled,
+          ];
+        } else {
+          unlistenProgress();
+          unlistenCompleted();
+          unlistenError();
+          unlistenCancelled();
+        }
+      } catch {
+        // Ignore when Tauri event API is unavailable
+      }
+    };
+
+    setupListeners();
+
+    return () => {
+      active = false;
+      unlistenRefs.current.forEach((unlisten) => {
+        try {
+          unlisten();
+        } catch {
+          // Ignore cleanup errors
+        }
+      });
+      unlistenRefs.current = [];
+    };
+  }, [setScanProgress, setCurrentSession, setIsScanning, setLastError]);
   
   const toggleTheme = () => {
     const themes: ('dark' | 'light' | 'system')[] = ['dark', 'light', 'system'];
@@ -107,6 +175,25 @@ export default function Layout() {
           <h1 className="page-title">{navigation.find(n => n.path === location.pathname)?.label || 'SpacePilot'}</h1>
         </header>
         <div className="layout-content">
+          {last_error && (
+            <div
+              role="alert"
+              className="mb-4 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+                <span className="text-sm text-red-800 dark:text-red-200">{last_error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLastError(null)}
+                className="text-red-500 hover:text-red-700 dark:hover:text-red-300 p-1"
+                aria-label="Dismiss error"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           <Outlet />
         </div>
       </main>

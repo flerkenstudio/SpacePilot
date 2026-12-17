@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   Trash2, 
   Shield, 
@@ -17,14 +18,17 @@ import type { CleanupOperation } from '@/types';
 import './SmartCleanup.css';
 
 export default function SmartCleanup() {
+  const navigate = useNavigate();
   const { 
     current_session, 
     recommendations, 
     setRecommendations,
     selected_recommendations,
+    setSelectedRecommendations,
     toggleRecommendation,
     selectAllRecommendations,
     clearRecommendationSelection,
+    settings,
     setLastError,
   } = useStore();
   
@@ -32,6 +36,7 @@ export default function SmartCleanup() {
   const [cleaning, setCleaning] = useState(false);
   const [cleanupResult, setCleanupResult] = useState<CleanupOperation | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [pendingMethod, setPendingMethod] = useState<'recycle_bin' | 'quarantine'>('recycle_bin');
   const [filterRisk, setFilterRisk] = useState<'all' | 'green' | 'yellow' | 'red'>('all');
   const [filterType, setFilterType] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'size' | 'risk' | 'name'>('risk');
@@ -58,6 +63,15 @@ export default function SmartCleanup() {
     }
   };
   
+  const requestCleanup = (method: 'recycle_bin' | 'quarantine') => {
+    if (settings.confirm_before_cleanup) {
+      setPendingMethod(method);
+      setShowConfirm(true);
+    } else {
+      void confirmCleanup(method);
+    }
+  };
+
   const confirmCleanup = async (method: 'recycle_bin' | 'quarantine' = 'recycle_bin') => {
     const selectedRecs = recommendations.filter(r => selected_recommendations.has(r.id!));
     const fileRequests = selectedRecs.map(r => ({ path: r.path, rec_type: r.rec_type }));
@@ -106,6 +120,14 @@ export default function SmartCleanup() {
     return filtered;
   }, [recommendations, filterRisk, filterType, sortBy]);
   
+  const eligibleFiltered = useMemo(
+    () => filteredRecommendations.filter(r => r.is_eligible && r.id !== undefined),
+    [filteredRecommendations]
+  );
+  const allFilteredSelected =
+    eligibleFiltered.length > 0 &&
+    eligibleFiltered.every(r => selected_recommendations.has(r.id!));
+
   const selectedItems = recommendations.filter(r => selected_recommendations.has(r.id!));
   const selectedSize = selectedItems.reduce((sum, r) => sum + r.size, 0);
   const selectedReclaimable = selectedItems.reduce((sum, r) => sum + r.estimated_reclaimable, 0);
@@ -161,7 +183,7 @@ export default function SmartCleanup() {
         <Shield className="w-16 h-16 text-surface-300 dark:text-surface-600 mb-4" />
         <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">No Active Scan</h2>
         <p className="text-surface-500 dark:text-surface-400 mb-6">Complete a drive scan to see cleanup recommendations</p>
-        <Button onClick={() => window.history.back()} icon={<RefreshCw className="w-4 h-4" />}>
+        <Button onClick={() => navigate('/')} icon={<RefreshCw className="w-4 h-4" />}>
           Back to Dashboard
         </Button>
       </div>
@@ -315,14 +337,17 @@ export default function SmartCleanup() {
                     <th className="w-12 p-3 text-center">
                       <input
                         type="checkbox"
-                        checked={selected_recommendations.size > 0 && 
-                          filteredRecommendations.every(r => selected_recommendations.has(r.id!))}
+                        aria-label="Select all filtered recommendations"
+                        checked={allFilteredSelected}
+                        disabled={eligibleFiltered.length === 0}
                         onChange={(e) => {
+                          const next = new Set(selected_recommendations);
                           if (e.target.checked) {
-                            filteredRecommendations.forEach(r => r.id && selected_recommendations.add(r.id));
+                            eligibleFiltered.forEach(r => next.add(r.id!));
                           } else {
-                            filteredRecommendations.forEach(r => r.id && selected_recommendations.delete(r.id));
+                            eligibleFiltered.forEach(r => next.delete(r.id!));
                           }
+                          setSelectedRecommendations(next);
                         }}
                         className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
                       />
@@ -408,7 +433,7 @@ export default function SmartCleanup() {
             </CardHeader>
             <CardContent className="space-y-3">
               <Button 
-                onClick={() => confirmCleanup('recycle_bin')} 
+                onClick={() => requestCleanup('recycle_bin')} 
                 disabled={cleaning}
                 className="w-full justify-start gap-2"
                 icon={<Trash2 className="w-4 h-4" />}
@@ -417,7 +442,7 @@ export default function SmartCleanup() {
               </Button>
               <Button 
                 variant="secondary"
-                onClick={() => confirmCleanup('quarantine')} 
+                onClick={() => requestCleanup('quarantine')} 
                 disabled={cleaning}
                 className="w-full justify-start gap-2"
                 icon={<Download className="w-4 h-4" />}
@@ -437,31 +462,22 @@ export default function SmartCleanup() {
       )}
       
       {showConfirm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-cleanup-title">
           <Card className="w-full max-w-md">
             <CardHeader>
-              <CardTitle>Confirm Cleanup</CardTitle>
+              <CardTitle id="confirm-cleanup-title">Confirm Cleanup</CardTitle>
               <CardDescription>
-                Are you sure you want to clean {selectedItems.length} selected items ({formatBytes(selectedReclaimable)} reclaimable)?
+                Are you sure you want to {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'} {selectedItems.length} selected items ({formatBytes(selectedReclaimable)} reclaimable)?
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <Button 
-                onClick={() => confirmCleanup('recycle_bin')} 
+                onClick={() => confirmCleanup(pendingMethod)} 
                 disabled={cleaning}
                 className="w-full"
-                icon={<Trash2 className="w-4 h-4" />}
+                icon={pendingMethod === 'recycle_bin' ? <Trash2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
               >
-                Move to Recycle Bin
-              </Button>
-              <Button 
-                variant="secondary"
-                onClick={() => confirmCleanup('quarantine')} 
-                disabled={cleaning}
-                className="w-full"
-                icon={<Download className="w-4 h-4" />}
-              >
-                Move to Quarantine
+                {pendingMethod === 'recycle_bin' ? 'Confirm Move to Recycle Bin' : 'Confirm Move to Quarantine'}
               </Button>
               <Button 
                 variant="ghost"

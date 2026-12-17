@@ -1,18 +1,18 @@
 use crate::models::*;
-use crate::safety::SafetyEngine;
+use crate::safety::{get_file_index, SafetyEngine};
 use crate::storage::Database;
 use anyhow::Result;
 use blake3;
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::fs::Metadata;
 use std::io::{BufReader, Read};
 #[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 use tokio::fs;
+#[cfg(target_os = "windows")]
+use windows::core::PCWSTR;
 #[cfg(target_os = "windows")]
 use windows::Win32::Foundation::*;
 #[cfg(target_os = "windows")]
@@ -70,6 +70,13 @@ impl CleanupEngine {
             .fetch_expected_hashes(scan_session_id, &file_paths)
             .await?;
 
+        let excluded_paths = self
+            .db
+            .get_user_settings()
+            .await
+            .map(|s| s.excluded_paths)
+            .unwrap_or_default();
+
         for (path, rec_type) in &file_paths {
             let mut item = CleanupItem {
                 id: None,
@@ -85,6 +92,14 @@ impl CleanupEngine {
                 error: None,
                 original_path: None,
             };
+
+            if self.safety.is_path_excluded(path, &excluded_paths) {
+                item.status = CleanupItemStatus::Failed;
+                item.error = Some("Path is in user excluded paths".to_string());
+                operation.failed_count += 1;
+                items.push(item);
+                continue;
+            }
 
             let expected_hash = expected_hashes.get(path).cloned().flatten();
 
@@ -139,7 +154,7 @@ impl CleanupEngine {
         &self,
         path: &str,
         rec_type: &RecommendationType,
-        item: &mut CleanupItem,
+        _item: &mut CleanupItem,
         expected_hash: Option<&str>,
     ) -> Result<()> {
         let path = Path::new(path);
@@ -159,19 +174,23 @@ impl CleanupEngine {
             ));
         }
 
-        let wide_path: Vec<u16> = OsStr::new(&validated_path.to_string_lossy())
+        let validated_str = validated_path.to_string_lossy();
+        let clean_str = validated_str
+            .strip_prefix("\\\\?\\")
+            .unwrap_or(&validated_str);
+        let wide_path: Vec<u16> = OsStr::new(clean_str)
             .encode_wide()
             .chain(Some(0))
             .chain(Some(0))
             .collect();
 
         let mut file_op = SHFILEOPSTRUCTW {
-            hwnd: HWND(0),
+            hwnd: HWND(std::ptr::null_mut()),
             wFunc: FO_DELETE,
             pFrom: PCWSTR(wide_path.as_ptr()),
             pTo: PCWSTR::null(),
-            fFlags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT,
-            fAnyOperationsAborted: false,
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+            fAnyOperationsAborted: false.into(),
             hNameMappings: std::ptr::null_mut(),
             lpszProgressTitle: PCWSTR::null(),
         };
@@ -225,12 +244,8 @@ impl CleanupEngine {
             ));
         }
 
-        let relative_path = validated_path
-            .strip_prefix("\\\\?\\")
-            .unwrap_or(&validated_path);
-        let quarantine_path = self
-            .quarantine_dir
-            .join(relative_path.strip_prefix("/").unwrap_or(relative_path));
+        let relative_subpath = Self::build_quarantine_relative_path(&validated_path);
+        let quarantine_path = self.quarantine_dir.join(relative_subpath);
 
         if let Some(parent) = quarantine_path.parent() {
             fs::create_dir_all(parent).await?;
@@ -259,7 +274,7 @@ impl CleanupEngine {
             quarantine_path
         };
 
-        fs::rename(&validated_path, &final_quarantine_path).await?;
+        Self::move_with_cross_drive_fallback(&validated_path, &final_quarantine_path).await?;
 
         item.original_path = Some(validated_path.to_string_lossy().to_string());
 
@@ -283,7 +298,7 @@ impl CleanupEngine {
         &self,
         path: &str,
         rec_type: &RecommendationType,
-        item: &mut CleanupItem,
+        _item: &mut CleanupItem,
         expected_hash: Option<&str>,
     ) -> Result<()> {
         let path = Path::new(path);
@@ -350,8 +365,8 @@ impl CleanupEngine {
             Err(_) => return Ok(false),
         };
 
-        let original_file_id = Self::get_file_id(&original_meta)?;
-        let validated_file_id = Self::get_file_id(&validated_meta)?;
+        let original_file_id = get_file_index(original_path);
+        let validated_file_id = get_file_index(validated_path);
 
         if original_file_id != validated_file_id {
             return Ok(false);
@@ -366,24 +381,66 @@ impl CleanupEngine {
 
         // Verify content hash if provided
         if let Some(expected_hash) = expected_hash {
-            let actual_hash = Self::compute_content_hash(validated_path)?;
-            if actual_hash != expected_hash {
-                return Ok(false);
+            if !expected_hash.is_empty() {
+                let actual_hash = Self::compute_content_hash(validated_path)?;
+                if actual_hash != expected_hash {
+                    return Ok(false);
+                }
             }
         }
 
         Ok(true)
     }
 
-    #[cfg(target_os = "windows")]
-    fn get_file_id(metadata: &Metadata) -> Result<u64> {
-        use std::os::windows::fs::MetadataExt;
-        Ok(metadata.file_index())
+    /// Build a strictly relative path from `validated_path` so joining onto `quarantine_dir`
+    /// never overwrites `quarantine_dir` (e.g. `C:\Users\a.txt` -> `C\Users\a.txt`).
+    pub fn build_quarantine_relative_path(validated_path: &Path) -> PathBuf {
+        let mut rel = PathBuf::new();
+        for comp in validated_path.components() {
+            match comp {
+                Component::Prefix(prefix) => {
+                    let s = prefix.as_os_str().to_string_lossy();
+                    let cleaned = s
+                        .strip_prefix("\\\\?\\")
+                        .unwrap_or(&s)
+                        .trim_end_matches(':')
+                        .replace(['\\', '/'], "_");
+                    if !cleaned.is_empty() {
+                        rel.push(cleaned);
+                    }
+                }
+                Component::RootDir => {}
+                Component::Normal(part) => rel.push(part),
+                Component::ParentDir | Component::CurDir => {}
+            }
+        }
+        rel
     }
 
-    #[cfg(not(target_os = "windows"))]
-    fn get_file_id(_metadata: &Metadata) -> Result<u64> {
-        Ok(0)
+    async fn move_with_cross_drive_fallback(src: &Path, dst: &Path) -> Result<()> {
+        if fs::rename(src, dst).await.is_ok() {
+            return Ok(());
+        }
+
+        if src.is_dir() {
+            fs::create_dir_all(dst).await?;
+            fs::remove_dir(src).await?;
+            return Ok(());
+        }
+
+        let src_len = fs::metadata(src).await?.len();
+        fs::copy(src, dst).await?;
+        let dst_len = fs::metadata(dst).await?.len();
+        if src_len != dst_len {
+            let _ = fs::remove_file(dst).await;
+            return Err(anyhow::anyhow!(
+                "Cross-drive copy size mismatch ({} != {})",
+                src_len,
+                dst_len
+            ));
+        }
+        fs::remove_file(src).await?;
+        Ok(())
     }
 
     pub async fn restore_from_quarantine(&self, quarantine_id: i64) -> Result<()> {
@@ -392,6 +449,13 @@ impl CleanupEngine {
             .get_quarantine_record_by_id(quarantine_id)
             .await?
             .ok_or_else(|| anyhow::anyhow!("Quarantine record not found"))?;
+
+        if self.safety.is_protected(&record.original_path) {
+            return Err(anyhow::anyhow!(
+                "Cannot restore to protected path: {}",
+                record.original_path
+            ));
+        }
 
         let quarantine_path = Path::new(&record.quarantine_path);
         let original_path = Path::new(&record.original_path);
@@ -411,7 +475,8 @@ impl CleanupEngine {
             fs::create_dir_all(parent).await?;
         }
 
-        fs::rename(quarantine_path, original_path).await?;
+        Self::move_with_cross_drive_fallback(quarantine_path, original_path).await?;
+        self.db.delete_quarantine_record(quarantine_id).await?;
 
         Ok(())
     }
@@ -438,6 +503,9 @@ impl CleanupEngine {
                         continue;
                     }
                 }
+                if let Some(id) = record.id {
+                    self.db.delete_quarantine_record(id).await?;
+                }
                 cleared += 1;
             }
         }
@@ -453,5 +521,103 @@ impl CleanupEngine {
         self.db
             .fetch_expected_hashes(scan_session_id, file_paths)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::SqlitePool;
+
+    async fn test_db() -> (Database, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("test.db");
+        let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display()))
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        (Database::new(pool), dir)
+    }
+
+    #[test]
+    fn test_build_quarantine_relative_path_stays_relative() {
+        let p1 = Path::new("C:\\Users\\Test\\file.txt");
+        let rel1 = CleanupEngine::build_quarantine_relative_path(p1);
+        assert!(rel1.is_relative());
+        assert_eq!(rel1, PathBuf::from("C\\Users\\Test\\file.txt"));
+
+        let p2 = Path::new("\\\\?\\D:\\Temp\\a.tmp");
+        let rel2 = CleanupEngine::build_quarantine_relative_path(p2);
+        assert!(rel2.is_relative());
+        assert_eq!(rel2, PathBuf::from("D\\Temp\\a.tmp"));
+
+        let q_dir = Path::new("C:\\Quarantine");
+        assert!(q_dir.join(rel2).starts_with(q_dir));
+    }
+
+    #[tokio::test]
+    async fn test_quarantine_and_restore_lifecycle() {
+        let (db, dir) = test_db().await;
+        let quarantine_dir = dir.path().join("quarantine");
+        let engine = CleanupEngine::new(db.clone(), quarantine_dir.clone());
+
+        let session_id = db
+            .create_scan_session(&ScanSession {
+                id: None,
+                drive_letters: vec!["C".to_string()],
+                started_at: 0,
+                completed_at: None,
+                status: ScanSessionStatus::Completed,
+                total_files: 1,
+                total_directories: 0,
+                total_size: 11,
+                error_count: 0,
+                scan_type: ScanType::Full,
+            })
+            .await
+            .unwrap();
+
+        let src_file = dir.path().join("temp_test.tmp");
+        std::fs::write(&src_file, b"hello world").unwrap();
+        let src_str = src_file.to_string_lossy().to_string();
+
+        let op = engine
+            .cleanup_files(
+                session_id,
+                vec![(src_str.clone(), RecommendationType::TemporaryFiles)],
+                CleanupMethod::Quarantine,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(op.succeeded_count, 1);
+        assert_eq!(op.failed_count, 0);
+        assert!(!src_file.exists());
+
+        let records = db.get_quarantine_records(10).await.unwrap();
+        assert_eq!(records.len(), 1);
+        assert!(Path::new(&records[0].quarantine_path).starts_with(&quarantine_dir));
+        assert!(Path::new(&records[0].quarantine_path).exists());
+
+        let rec_id = records[0].id.unwrap();
+        engine.restore_from_quarantine(rec_id).await.unwrap();
+
+        assert!(src_file.exists());
+        assert_eq!(engine.get_quarantine_size().await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_toctou_identity_rejects_modified_file() {
+        let (db, dir) = test_db().await;
+        let engine = CleanupEngine::new(db, dir.path().join("q"));
+        let file = dir.path().join("toctou.tmp");
+        std::fs::write(&file, b"original").unwrap();
+        let original_hash = CleanupEngine::compute_content_hash(&file).unwrap();
+
+        std::fs::write(&file, b"tampered").unwrap();
+        let ok = engine
+            .verify_file_identity(&file, &file, Some(&original_hash))
+            .unwrap();
+        assert!(!ok);
     }
 }
