@@ -1,66 +1,132 @@
 # SpacePilot
 
-**Smart Local Storage Analyzer & Cleaner**
+**Privacy-first desktop storage analyzer & cleaner**
 
-A privacy-first, offline desktop application that helps you understand what's consuming your disk space, identify safe cleanup candidates, and reclaim storage safely — without putting your important files or system at risk.
+SpacePilot helps you understand what's consuming your disk space, identify safe cleanup candidates, and reclaim storage safely — without putting your important files or system at risk. Built with Tauri 2, React 18, TypeScript, and Rust, it runs entirely offline with zero network communication, no telemetry, and no accounts.
 
-## Features
+[![GitHub release](https://img.shields.io/github/v/release/flerkenstudio/SpacePilot?include_prereleases&label=release)](https://github.com/flerkenstudio/SpacePilot/releases)
+[![CI](https://github.com/flerkenstudio/SpacePilot/actions/workflows/ci.yml/badge.svg)](https://github.com/flerkenstudio/SpacePilot/actions/workflows/ci.yml)
+[![License: Proprietary](https://img.shields.io/badge/license-Proprietary-blue.svg)](LICENSE)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2.0-blue.svg)](https://tauri.app/)
+[![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](https://www.rust-lang.org/)
+[![React 18](https://img.shields.io/badge/React-18-61dafb.svg)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue.svg)](https://www.typescriptlang.org/)
 
-### Core Functionality
-- **Drive Detection** — Detects local fixed drives with capacity, usage, and filesystem information
-- **Filesystem Scanning** — Recursive directory traversal with real-time progress reporting and cancellation
-- **Storage Analysis** — Categorizes files by type (images, videos, documents, archives, apps, etc.)
-- **Large File Detection** — Identifies files exceeding configurable thresholds
-- **Duplicate Finder** — 3-stage algorithm: size grouping → partial BLAKE3 hash → full BLAKE3 verification
-- **Smart Recommendations** — Rule-based detection for temporary files, caches, crash dumps, old logs, installers, browser caches, and more
-- **Safe Cleanup** — Moves files to Recycle Bin (default) or Quarantine with restore capability
-- **Scan History** — Persistent record of all scans, cleanups, and quarantined files
+---
 
-### Safety & Privacy
-- **Protected Paths** — System directories, Program Files, user profile critical files are never eligible for cleanup
-- **Reparse Point Handling** — Symbolic links, junctions, and mount points are detected and never followed
-- **TOCTOU Protection** — File identity verified (inode + modified time + BLAKE3 content hash) immediately before deletion
-- **No Auto-Elevation** — Never requests administrator privileges
-- **Local-First** — Zero network communication, no telemetry, no accounts required
-- **Recycle Bin Default** — Safe deletion via Windows Shell API with undo capability
+## Overview
 
-### User Experience
-- **Dark/Light/System Theme** — Persisted preference with OS sync
-- **Responsive Layout** — Collapsible sidebar, works on various screen sizes
-- **Real-time Progress** — Live scan updates with file count, current path
-- **Detailed Explanations** — Every recommendation shows why it was flagged and risk level
+SpacePilot is a desktop application for intelligent local storage analysis and safe cleanup. It scans your drives, categorizes files by type, detects duplicates and large files, and presents cleanup recommendations with risk levels — giving you full control over what gets removed and where it goes.
 
-## Screenshots
+All scanning, safety validation, and cleanup execution happen locally on your machine. SpacePilot never uploads your data, never requests administrator privileges, and defaults to the Windows Recycle Bin so deletions are reversible.
+
+---
+
+## Application Preview
 
 The following genuine screenshot was captured from the running SpacePilot desktop application:
 
 ![SpacePilot Dashboard](docs/screenshots/dashboard.png)
 
-### Screenshot status
+### Screenshot availability
 
 | Screenshot | Status | Notes |
 |------------|--------|-------|
-| `docs/screenshots/dashboard.png` | CAPTURED | Genuine screenshot from the running application |
-| `docs/screenshots/drive-analysis.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/smart-cleanup.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/duplicate-finder.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/large-files.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/scan-history.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/settings.png` | BLOCKED | Requires a Windows host with the GUI launched |
-| `docs/screenshots/cleanup-preview.png` | BLOCKED | Requires a Windows host with the GUI launched |
+| `docs/screenshots/dashboard.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/drive-analysis.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/smart-cleanup.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/duplicate-finder.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/large-files.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/scan-history.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/settings.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/cleanup-preview.png` | Unavailable | Requires a Windows host with the GUI launched |
 
-The desktop GUI could not be launched in this environment (OpenCode runs in WSL2,
-which has no Windows GUI / WebView2 access), so the remaining screenshots could
-not be captured. No AI-generated or fake screenshots were manufactured. See
-`docs/SCREENSHOT_INDEX.md` for the full capture procedure for a Windows host.
+The desktop GUI could not be launched in the current build environment (WSL2 has no Windows GUI / WebView2 access), so only the dashboard screenshot is available. No AI-generated or fabricated screenshots are used.
+
+---
+
+## Features
+
+### Implemented
+
+| Area | Description |
+|------|-------------|
+| **Dashboard** | Storage overview, drive list with capacity/usage stats, quick scan actions |
+| **Drive Analysis** | Category breakdown, interactive folder tree, extension statistics, large files |
+| **Smart Cleanup** | Risk-filtered cleanup recommendations with selection, Recycle Bin / Quarantine options, and confirmations |
+| **Duplicate Finder** | Verified duplicate groups via 3-stage BLAKE3 detection (size → partial hash → full hash) |
+| **Large Files** | Sortable, filterable list of files exceeding configurable size thresholds |
+| **Scan History** | Persistent record of scans, cleanup operations, and quarantined files with restore capability |
+| **Settings** | Theme (dark/light/system), scan behavior, excluded paths, cleanup options, privacy settings |
+
+### Safety & Privacy
+
+- **Zero network communication** — Fully offline operation; no telemetry, analytics, accounts, or auto-updaters
+- **Protected paths** — System directories, Program Files, ProgramData, and user registry hives are never eligible for cleanup
+- **Reparse point protection** — Symbolic links, junctions, and mount points are detected and never followed
+- **TOCTOU protection** — File identity (index + modified time + BLAKE3 content hash) verified immediately before every deletion
+- **No auto-elevation** — Never requests administrator privileges
+- **Recycle Bin default** — Safe deletion via Windows Shell API with undo capability
+- **Quarantine with restore** — Recoverable alternative to permanent deletion
+- **Explicit confirmation** — Cleanup only proceeds on your explicit selection and confirmation
+
+### Planned (not yet implemented)
+
+- Incremental scanning (resume interrupted scans)
+- Scheduled scans via Windows Task Scheduler
+- File preview in Duplicate Finder
+- Custom cleanup rules (regex/path patterns)
+- Export reports (HTML/CSV)
+- Shell extension (right-click "Analyze with SpacePilot")
+- Code-signed installers
+- Full WCAG 2.1 AA accessibility audit
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|-------|------------|
+| Frontend UI | React 18, TypeScript, Vite |
+| Styling | Tailwind CSS |
+| State management | Zustand |
+| Data fetching | TanStack Query |
+| Charts | Recharts |
+| Icons | Lucide |
+| Routing | React Router |
+| Desktop framework | Tauri 2 |
+| Backend language | Rust |
+| Filesystem traversal | WalkDir |
+| Parallel processing | Rayon |
+| Hashing | BLAKE3 |
+| Database | SQLite via SQLx (WAL mode) |
+
+---
 
 ## Installation
 
-See `docs/INSTALLATION.md` for complete installation instructions.
+### End users (download release)
 
-### Quick Start (Development)
+The current release is **v1.0.1 (pre-release)**. It is not yet promoted to stable because Windows GUI runtime verification and installer launch testing could not be completed in the build environment.
 
-```bash
+Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases):
+
+| Asset | Description |
+|-------|-------------|
+| `SpacePilot_1.0.1_x64_en-US.msi` | Windows MSI installer |
+| `SpacePilot_1.0.1_x64-setup.exe` | Windows NSIS installer |
+| `SHA256SUMS.txt` | SHA-256 checksums for the installers |
+
+1. Download the MSI or NSIS installer from the [releases page](https://github.com/flerkenstudio/SpacePilot/releases).
+2. Verify the SHA-256 checksum against `SHA256SUMS.txt` before installing.
+3. Run the installer (per-user, currentUser install mode).
+4. Launch SpacePilot from the Start Menu.
+
+> **Note:** Installers are not code-signed. Windows Smart App Control or Defender may show a warning for unsigned installers on first run. All Windows security protections were left intact during build.
+
+### Developers
+
+```powershell
 # Clone repository
 git clone https://github.com/flerkenstudio/SpacePilot.git
 cd SpacePilot
@@ -68,69 +134,37 @@ cd SpacePilot
 # Install frontend dependencies
 npm ci
 
-# Build frontend
+# TypeScript strict check
+npx tsc --noEmit
+
+# Lint
+npm run lint
+
+# Run tests
+npm test
+
+# Build frontend for production
 npm run build
 
-# Build Rust backend
+# Build Rust backend (release)
 cd src-tauri
 cargo build --release
 
-# Create Tauri bundle (produces .deb, .rpm on Linux)
+# Create Tauri bundle (Linux .deb / .rpm; Windows MSI/NSIS requires a Windows host)
 cargo tauri build
 ```
 
-## Usage
-
-1. **Launch SpacePilot** — Dashboard shows all drives with usage stats
-2. **Select Drives** — Choose which drives to scan
-3. **Start Scan** — Click "Scan All Drives" or "Scan Selected"
-4. **Analyze Results** — Browse Drive Analysis, Large Files, Duplicate Finder
-5. **Review Recommendations** — Smart Cleanup shows categorized suggestions with risk levels
-6. **Clean Up** — Select items, choose Recycle Bin (recommended) or Quarantine, confirm
-7. **History** — View past scans, cleanup operations, restore from quarantine if needed
-
-## Safety Model
-
-| Risk Level | Meaning | Cleanup Allowed |
-|------------|---------|-----------------|
-| 🟢 Green | Recognized cleanup candidate with validated safety rules | Yes (default) |
-| 🟡 Yellow | User review required — may be in use or recently created | Yes (with confirmation) |
-| 🔴 Red | Protected or unsafe — system files, in-use, unverified | Never |
-
-**Protected paths include:** `C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`, user profile registry hives (`NTUSER.DAT`), and critical system directories.
-
-## Configuration
-
-Settings are persisted in SQLite and include:
-- Theme (dark/light/system)
-- Scan behavior (hidden files, system dirs, removable/network drives)
-- Large file thresholds
-- Excluded paths
-- Cleanup method (Recycle Bin / Quarantine)
-- Quarantine size limit
-- Privacy options
-
-## Database Schema
-
-Key tables:
-- `scan_sessions` — Scan metadata
-- `file_records` — Individual file metadata (with `content_hash` and `file_index`)
-- `folder_records` — Directory tree with computed sizes
-- `recommendations` — Cleanup suggestions
-- `cleanup_operations` — Cleanup history
-- `cleanup_items` — Per-file cleanup results
-- `quarantine_records` — Restorable files
-- `user_settings` — Preferences
+---
 
 ## Development
 
-### Project Structure
+### Project structure
+
 ```
 src/
 ├── App.tsx              # App entry, routing, providers
 ├── main.tsx             # React DOM render
 ├── index.css            # Tailwind + custom styles
-├── types/index.ts       # Shared TypeScript interfaces
 ├── store/index.ts       # Zustand store with persistence
 ├── hooks/useTheme.ts    # Theme management
 ├── services/api.ts      # Tauri invoke wrappers
@@ -146,7 +180,7 @@ src-tauri/
 │   ├── analyzer/        # Storage analysis, duplicates, recommendations
 │   ├── safety/mod.rs    # SafetyEngine with protected paths
 │   ├── storage/mod.rs   # Database layer with SQLx
-│   ├── cleanup.rs       # CleanupEngine (Recycle Bin/Quarantine/Permanent)
+│   ├── cleanup.rs       # CleanupEngine (Recycle Bin / Quarantine / Permanent)
 │   └── commands/        # Tauri command handlers
 ├── migrations/          # SQL schema migrations
 ├── capabilities/        # Tauri permission capabilities
@@ -156,45 +190,31 @@ src-tauri/
 ### Testing
 
 ```bash
+# Frontend tests
+npm test
+
 # Rust tests
 cd src-tauri && cargo test
 
-# Frontend tests
-npm run test
-
-# Frontend type checking and lint
+# Frontend type check + lint
 npm run lint
 
-# Build verification
-npm run build && cd src-tauri && cargo build --release && cargo tauri build
+# Production build
+npm run build
 ```
 
-## Building for Distribution
+---
 
-### Linux (.deb, .rpm)
-```bash
-cd src-tauri
-cargo tauri build
-```
+## Security and Privacy
 
-Output: `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`
+- **No network code** — No HTTP client crates; no data leaves your machine
+- **No telemetry** — No analytics, no tracking, no accounts
+- **Local database only** — SQLite stored in your user data directory (not encrypted at rest)
+- **No automatic deletion** — You must explicitly select and confirm every cleanup
+- **AI cannot authorize deletion** — Recommendations are advisory only
+- **Windows security intact** — Smart App Control, WDAC, AppLocker, Defender, and execution policy were not modified or disabled
 
-### Windows Installer (MSI + NSIS)
-
-Windows installers are generated on a Windows host (or via a Windows CI runner).
-See `WINDOWS_COMPATIBILITY_AUDIT.md` for exact requirements and blockers.
-
-**Windows packaging status:**
-- `src-tauri/icons/icon.ico` (multi-resolution) is present and referenced by
-  `tauri.conf.json`.
-- Genuine MSI + NSIS installers at version `1.0.1` have been generated and
-  SHA-256 validated as build artifacts (`src-tauri/target/release/bundle/`).
-  They are attached to the `v1.0.1` GitHub pre-release (not yet published to a
-  stable release pending Windows GUI/runtime verification).
-- Installers are **not code-signed** (`certificateThumbprint` is `null`). Smart
-  App Control / Windows Defender may show a warning for unsigned installers on
-  some systems. All Windows security protections (Smart App Control, WDAC,
-  AppLocker, Defender) were left intact; none were disabled.
+---
 
 ## Documentation
 
@@ -202,56 +222,45 @@ See `WINDOWS_COMPATIBILITY_AUDIT.md` for exact requirements and blockers.
 |----------|-------------|
 | `docs/INSTALLATION.md` | Installation guide |
 | `docs/ARCHITECTURE.md` | Technical architecture |
+| `docs/SECURITY.md` | Security model and controls |
 | `docs/FEATURE_TEST_REPORT.md` | Test results and verification |
-| `docs/SCREENSHOT_INDEX.md` | Screenshot requirements |
 | `docs/TROUBLESHOOTING.md` | Common issues and solutions |
+| `docs/SCREENSHOT_INDEX.md` | Screenshot requirements and capture procedure |
 | `BUILD.md` | Detailed build instructions |
-| `docs/SECURITY.md` | Security model |
 | `WINDOWS_COMPATIBILITY_AUDIT.md` | Windows compatibility status |
 | `TEST_REPORT.md` | Detailed test report |
 | `CHANGELOG.md` | Versioned change history |
+| `FINAL_RELEASE_REPORT.md` | Final release report |
 | `LICENSE` | Proprietary license |
-| `docs/HANDOVER_AND_CONTINUATION_REPORT.md` | Antigravity handover and OpenCode continuation record |
-| `docs/RELEASE_READINESS_AUDIT.md` | Pre-release readiness audit |
-| `FINAL_COMPLETION_REPORT.md` | Completion status |
 
-## Roadmap
-
-- [ ] Incremental scanning (resume interrupted, only changed files)
-- [ ] Scheduled scans
-- [ ] File preview in Duplicate Finder (images, text)
-- [ ] Custom cleanup rules (regex/path patterns)
-- [ ] Export reports (HTML/CSV)
-- [ ] Shell extension (right-click "Analyze with SpacePilot")
-- [ ] macOS/Linux GUI support (cross-platform WebView)
-- [ ] Plugin API for third-party rules
-- [ ] Full accessibility audit (WCAG 2.1 AA)
-- [ ] Windows MSI/NSIS installer with code signing
-
-## Security
-
-- **Zero network communication** — Fully offline operation
-- **No telemetry/analytics** — No data collection whatsoever
-- **Local database only** — SQLite in user data directory
-- **No automatic deletion** — User must explicitly select and confirm
-- **AI cannot authorize deletion** — Recommendations are advisory only
+---
 
 ## License
 
-Proprietary — SpacePilot Team
+SpacePilot is **proprietary software** (Copyright 2026 SpacePilot Team). Redistribution and use are permitted only with the prior written permission of the SpacePilot Team. The software is provided "as is" without warranty.
+
+See `LICENSE` for full terms. This project is **not** open source and should not be treated as such.
+
+---
 
 ## Contributing
 
 This is a private project. For internal contributions:
-1. Create feature branch from `master`
+
+1. Create a feature branch from `master`
 2. Follow existing code style (Rust `rustfmt`, TypeScript `eslint`)
 3. Add tests for new functionality
 4. Update documentation
-5. Submit PR for review
+5. Submit a pull request for review
 
-## Support
+---
 
-For issues, check `docs/TROUBLESHOOTING.md` first, then review the documentation links above.
+## Footer
+
+- **Repository:** https://github.com/flerkenstudio/SpacePilot
+- **Releases:** https://github.com/flerkenstudio/SpacePilot/releases
+- **Issues:** https://github.com/flerkenstudio/SpacePilot/issues
+- **Documentation:** See the Documentation table above
 
 ---
 
