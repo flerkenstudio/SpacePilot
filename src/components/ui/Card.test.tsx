@@ -10,22 +10,22 @@ describe('Card', () => {
 
   it('applies hover styles when hover prop is true', () => {
     render(<Card hover>Hoverable</Card>);
-    const card = screen.getByText('Hoverable').parentElement;
+    const card = screen.getByText('Hoverable');
     expect(card).toHaveClass('hover:shadow-md');
   });
 
   it('applies padding variants correctly', () => {
     const { rerender } = render(<Card padding="none">No padding</Card>);
-    expect(screen.getByText('No padding').parentElement).not.toHaveClass('sp-card-padded');
+    expect(screen.getByText('No padding')).not.toHaveClass('sp-card-padded');
 
     rerender(<Card padding="sm">Small padding</Card>);
-    expect(screen.getByText('Small padding').parentElement).toHaveClass('sp-card-padded');
+    expect(screen.getByText('Small padding')).toHaveClass('sp-card-padded');
 
     rerender(<Card padding="md">Medium padding</Card>);
-    expect(screen.getByText('Medium padding').parentElement).toHaveClass('sp-card-padded');
+    expect(screen.getByText('Medium padding')).toHaveClass('sp-card-padded');
 
     rerender(<Card padding="lg">Large padding</Card>);
-    expect(screen.getByText('Large padding').parentElement).toHaveClass('sp-card-padded');
+    expect(screen.getByText('Large padding')).toHaveClass('sp-card-padded');
   });
 });
 
@@ -45,7 +45,7 @@ describe('CardHeader', () => {
         <CardHeader>Header</CardHeader>
       </Card>
     );
-    expect(screen.getByText('Header').parentElement).toHaveClass('mb-6');
+    expect(screen.getByText('Header')).toHaveClass('mb-6');
   });
 });
 
@@ -101,7 +101,7 @@ describe('CardFooter', () => {
         <CardFooter>Footer content</CardFooter>
       </Card>
     );
-    const footer = screen.getByText('Footer content').parentElement;
+    const footer = screen.getByText('Footer content');
     expect(footer).toHaveClass('mt-6');
     expect(footer).toHaveClass('flex');
     expect(footer).toHaveClass('items-center');

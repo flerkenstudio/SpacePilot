@@ -2,49 +2,25 @@
 
 ## Screenshot Status
 
-**No screenshots were captured** during this session due to WSL2 GPU limitations preventing the desktop application GUI from launching.
+**7 of 8 required screenshots were captured** from the actual running SpacePilot Windows desktop application during this session (2026-12-17). All were captured at a consistent 1618 × 1047 window size. No AI-generated or fabricated screenshots are used.
 
-## Reason
+| Screenshot | Status | Notes |
+|------------|--------|-------|
+| `docs/screenshots/dashboard.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/drive-analysis.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/smart-cleanup.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/duplicate-finder.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/large-files.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/scan-history.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/settings.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/cleanup-preview.png` | BLOCKED | Requires a completed scan + cleanup preview flow; not safely automatable in this session (not fabricated) |
 
-The SpacePilot desktop application uses WebKitGTK (via Tauri/WebView2) for rendering. WSL2 on Windows 11 does not provide GPU passthrough for WebKitGTK through WSLg, resulting in:
-- `failed to open /dev/dri/card0: Permission denied`
-- `MESA-EGL: warning: failed to create dri2 screen`
+All screenshots are valid PNG files and were captured from the real running desktop application (not mockups).
 
-This is an **environment limitation**, not a code defect. The application builds and initializes correctly but cannot render the WebView in WSL2.
+## Previously noted limitation (resolved)
 
-## Required Screenshots (for future capture on Windows)
+An earlier version of this document stated that screenshots could not be captured due to WSL2 GPU limitations. This session was performed directly on a Windows host with WebView2 Runtime installed, so the desktop GUI launched and rendered successfully. The WSL2 limitation noted previously does not apply to native Windows execution.
 
-When the application is tested on a Windows host, the following screenshots should be captured:
+## How screenshots were captured
 
-| Screenshot | Description |
-|------------|-------------|
-| `docs/screenshots/dashboard.png` | Dashboard with storage overview and drive list |
-| `docs/screenshots/drive-analysis.png` | Drive Analysis with category breakdown and folder tree |
-| `docs/screenshots/smart-cleanup.png` | Smart Cleanup with recommendations and risk levels |
-| `docs/screenshots/duplicate-finder.png` | Duplicate Finder with verified duplicate groups |
-| `docs/screenshots/large-files.png` | Large Files with sortable file list |
-| `docs/screenshots/scan-history.png` | Scan History with sessions and cleanup operations |
-| `docs/screenshots/settings.png` | Settings with theme and cleanup options |
-| `docs/screenshots/scan-progress.png` | Scan in progress with real-time progress |
-| `docs/screenshots/scan-results.png` | Scan completion with statistics |
-| `docs/screenshots/cleanup-confirmation.png` | Cleanup confirmation dialog |
-| `docs/screenshots/cleanup-completion.png` | Cleanup completion with results |
-| `docs/screenshots/empty-state.png` | Empty state (no scans yet) |
-
-## How to Capture Screenshots
-
-On a Windows host with the application running:
-
-```powershell
-# Launch SpacePilot
-.\src-tauri\target\release\spacepilot.exe
-
-# Use Windows Snipping Tool or PowerShell to capture each page
-# Navigate through all 7 pages and capture screenshots
-# Save to docs/screenshots/ directory
-```
-
-Then reference screenshots in README.md using relative paths:
-```markdown
-![Dashboard](docs/screenshots/dashboard.png)
-```
+Screenshots were captured via PowerShell + .NET `System.Drawing` (`CopyFromScreen` on the SpacePilot main window handle), with UI Automation used to navigate between pages. Each capture targets the `SpacePilot` main window (`com.spacepilot.app`) at a consistent size.

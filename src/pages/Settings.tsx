@@ -193,11 +193,11 @@ export default function Settings() {
             <CardContent className="space-y-2 text-sm text-surface-500 dark:text-surface-400">
               <div className="flex justify-between">
                 <span>Version</span>
-                <span className="font-mono text-surface-900 dark:text-surface-100">1.0.0</span>
+                <span className="font-mono text-surface-900 dark:text-surface-100">1.0.1</span>
               </div>
               <div className="flex justify-between">
                 <span>Build</span>
-                <span className="font-mono text-surface-900 dark:text-surface-100">2024.12.15</span>
+                <span className="font-mono text-surface-900 dark:text-surface-100">2026.12.17</span>
               </div>
               <div className="flex justify-between">
                 <span>Platform</span>

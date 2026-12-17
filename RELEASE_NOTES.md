@@ -2,8 +2,8 @@
 
 **Release date:** 2026-12-17  
 **Tag:** `v1.0.1`  
-**Commit:** `3763101`  
-**Status:** Pre-release — Windows GUI runtime verification and Windows execution of integration tests remain blocked by the environment (OpenCode runs in WSL with no Windows GUI/WebView2). All automated checks pass; genuine Windows MSI + NSIS installers built and SHA-256 verified.
+**Commit:** `3763101` (HEAD `2d646a5`)
+**Status:** Pre-release. Automated frontend + Rust checks pass; the Windows desktop application launches, initializes its database, and runs without fatal errors. Full GUI-driven page workflows, installer install/launch/uninstall testing, and stable-release promotion remain pending for an interactive Windows host.
 
 ---
 
@@ -34,7 +34,7 @@ SpacePilot is a privacy-first, offline desktop storage analyzer and cleaner buil
 
 ## Screenshots
 
-One genuine screenshot is included in the repository (`docs/screenshots/dashboard.png`, captured from the running application). The remaining seven page screenshots could not be captured in this environment (WSL has no Windows GUI/WebView2) and are documented as blocked in `FINAL_RELEASE_REPORT.md`.
+Seven genuine screenshots are included in the repository, captured from the running Windows desktop application at a consistent 1618 × 1047 size: dashboard, drive-analysis, smart-cleanup, duplicate-finder, large-files, scan-history, and settings. One screenshot (`docs/screenshots/cleanup-preview.png`) could not be captured in this session (requires a completed scan + preview flow) and is documented as blocked in `docs/WINDOWS_ACCEPTANCE_TEST_REPORT.md`. No AI-generated or fabricated screenshots are used.
 
 ![SpacePilot Dashboard](docs/screenshots/dashboard.png)
 

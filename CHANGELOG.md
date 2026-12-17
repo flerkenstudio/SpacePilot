@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `State<'_, Arc<Database>>` command (`start_scan`, `get_scan_history`, and all
   database-backed commands) resolves state instead of failing with
   `"state not managed for field 'db'"`.
+- UI layout: `Card`, `CardHeader`, `CardContent`, and `CardFooter` rendered
+  children inside an inline `<span>`, breaking block-level layout (e.g. `mb-6`
+  on `CardHeader`). Changed to `<div>`; `Card.test.tsx` updated to assert
+  against the correct root element.
 
 ### Added
 - Regression tests for managed database state, scan-session persistence,
@@ -20,7 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concurrent database-operation safety (`src-tauri/tests/database_tests.rs`).
 - `docs/DATABASE_STATE_ROOT_CAUSE.md` documenting the bug, root cause, fix,
   architecture, and regression tests.
-- `SPACEPILOT_2_0_COMPLETION_REPORT.md` final quality-gate report.
+- Genuine screenshots captured from the running Windows desktop application:
+  `docs/screenshots/{dashboard,drive-analysis,smart-cleanup,duplicate-finder,
+  large-files,scan-history,settings}.png` (consistent 1618 × 1047).
+- `docs/WINDOWS_ACCEPTANCE_TEST_REPORT.md` — full Windows acceptance test
+  results (runtime launch, database, seven-page matrix, security, screenshots,
+  installer status, release decision).
+- `docs/FINAL_ACCEPTANCE_BASELINE.md` — Phase 0 baseline of completed work,
+  test status, environment capabilities, and release blockers.
+- `docs/SCREENSHOT_INDEX.md` updated to reflect captured screenshots.
 - Shared `sp-*` design-system components (Button, Badge, Card, Input,
   Progress, Select, Toaster) with dark/light theme CSS variables.
 - Component API fixes: Badge and Progress now honor the `size` prop; Progress

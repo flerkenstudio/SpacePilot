@@ -24,7 +24,7 @@ All scanning, safety validation, and cleanup execution happen locally on your ma
 
 ## Application Preview
 
-The following genuine screenshot was captured from the running SpacePilot desktop application:
+The following genuine screenshots were captured from the running SpacePilot desktop application:
 
 ![SpacePilot Dashboard](docs/screenshots/dashboard.png)
 
@@ -33,15 +33,15 @@ The following genuine screenshot was captured from the running SpacePilot deskto
 | Screenshot | Status | Notes |
 |------------|--------|-------|
 | `docs/screenshots/dashboard.png` | Captured | Genuine screenshot from the running application |
-| `docs/screenshots/drive-analysis.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/smart-cleanup.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/duplicate-finder.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/large-files.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/scan-history.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/settings.png` | Unavailable | Requires a Windows host with the GUI launched |
-| `docs/screenshots/cleanup-preview.png` | Unavailable | Requires a Windows host with the GUI launched |
+| `docs/screenshots/drive-analysis.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/smart-cleanup.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/duplicate-finder.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/large-files.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/scan-history.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/settings.png` | Captured | Genuine screenshot from the running application |
+| `docs/screenshots/cleanup-preview.png` | BLOCKED | Requires a completed scan + cleanup preview flow; not safely automatable in the current build environment (no fabricated/mockup screenshots used) |
 
-The desktop GUI could not be launched in the current build environment (WSL2 has no Windows GUI / WebView2 access), so only the dashboard screenshot is available. No AI-generated or fabricated screenshots are used.
+All screenshots were captured from the actual running Windows desktop application at a consistent 1618 × 1047 window size. No AI-generated or fabricated screenshots are used.
 
 ---
 
@@ -107,7 +107,7 @@ The desktop GUI could not be launched in the current build environment (WSL2 has
 
 ### End users (download release)
 
-The current release is **v1.0.1 (pre-release)**. It is not yet promoted to stable because Windows GUI runtime verification and installer launch testing could not be completed in the build environment.
+The current release is **v1.0.1 (pre-release)**. Windows GUI runtime verification has been completed (the application launches, initializes its database, and runs without fatal errors), but installer install/launch/uninstall testing and final stable-release promotion are pending.
 
 Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases):
 
