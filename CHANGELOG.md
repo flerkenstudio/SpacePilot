@@ -5,6 +5,27 @@ All notable changes to SpacePilot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Tauri managed database state: `src-tauri/src/lib.rs` now registers
+  `Arc<Database>` (wrapping the SQLite pool) via `app.manage()` so every
+  `State<'_, Arc<Database>>` command (`start_scan`, `get_scan_history`, and all
+  database-backed commands) resolves state instead of failing with
+  `"state not managed for field 'db'"`.
+
+### Added
+- Regression tests for managed database state, scan-session persistence,
+  scan history across database reopen, meaningful database errors, and
+  concurrent database-operation safety (`src-tauri/tests/database_tests.rs`).
+- `docs/DATABASE_STATE_ROOT_CAUSE.md` documenting the bug, root cause, fix,
+  architecture, and regression tests.
+- `SPACEPILOT_2_0_COMPLETION_REPORT.md` final quality-gate report.
+- Shared `sp-*` design-system components (Button, Badge, Card, Input,
+  Progress, Select, Toaster) with dark/light theme CSS variables.
+- Component API fixes: Badge and Progress now honor the `size` prop; Progress
+  renders size/transition classes; removed unused imports.
+
 ## [1.0.1] - 2026-12-17
 
 ### Added
