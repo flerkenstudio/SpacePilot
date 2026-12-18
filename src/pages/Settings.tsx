@@ -20,6 +20,7 @@ import { useStore } from '@/store';
 import { useTheme } from '@/hooks/useTheme';
 import { validateExcludedPath } from '@/utils/pathValidation';
 import './Settings.css';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 export default function Settings() {
   const { settings, setSettings } = useStore();
@@ -134,31 +135,31 @@ export default function Settings() {
   
   return (
     <div className="settings">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-2">Settings</h1>
-        <p className="text-surface-500 dark:text-surface-400">Configure SpacePilot to your preferences</p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Configure SpacePilot to your preferences"
+      />
       
         {saveSuccess && (
-          <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-center gap-3 animate-slide-down">
-            <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
-            <span className="text-green-800 dark:text-green-200">Settings saved successfully</span>
+          <div className="mb-6 p-4 bg-success-bg dark:bg-success-bg/10 border border-success-bg/20 text-success-text rounded-lg flex items-center gap-3 animate-slide-down">
+            <CheckCircle className="w-5 h-5 text-success-600 dark:text-success-400" />
+            <span className="text-success-600 dark:text-success-400">Settings saved successfully</span>
           </div>
         )}
 
         {saveError && (
-          <div role="alert" className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <span className="text-red-800 dark:text-red-200 text-sm">Failed to save settings: {saveError}</span>
+          <div role="alert" className="mb-6 p-4 bg-error-bg dark:bg-error-bg/10 border border-error-bg/20 text-error-text rounded-lg flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-error-600 dark:text-error-400" />
+            <span className="text-error-600 dark:text-error-400 text-sm">Failed to save settings: {saveError}</span>
           </div>
         )}
         
         {dbActionMessage && (
-          <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${dbActionMessage.type === 'info' ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800' : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'}`}>
-            <div className={`w-5 h-5 ${dbActionMessage.type === 'info' ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'}`}>
+          <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${dbActionMessage.type === 'info' ? 'bg-primary-100 dark:bg-primary-900/30 border border-primary-200 dark:border-primary-800 text-primary-900 dark:text-primary-100' : 'bg-error-bg dark:bg-error-bg/10 border border-error-bg/20 text-error-text'}`}>
+            <div className={`w-5 h-5 ${dbActionMessage.type === 'info' ? 'text-primary-600 dark:text-primary-400' : 'text-error-600 dark:text-error-400'}`}>
               <AlertTriangle className="w-5 h-5" />
             </div>
-            <span className={`text-sm ${dbActionMessage.type === 'info' ? 'text-blue-800 dark:text-blue-400' : 'text-red-800 dark:text-red-400'}`}>
+            <span className={`text-sm ${dbActionMessage.type === 'info' ? 'text-primary-900 dark:text-primary-100' : 'text-error-800 dark:text-error-400'}`}>
               {dbActionMessage.text}
             </span>
           </div>
@@ -229,7 +230,7 @@ export default function Settings() {
                           onClick={() => setTheme(option.value as 'dark' | 'light' | 'system')}
                           className={`p-4 rounded-lg border-2 transition-all ${
                             theme === option.value
-                              ? 'border-primary-600 bg-primary-50 dark:bg-primary-900/20'
+                              ? 'border-primary-600 bg-primary-100 dark:bg-primary-900/30'
                               : 'border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                           }`}
                         >
@@ -404,7 +405,7 @@ export default function Settings() {
                       Add Exclusion
                     </Button>
                     {hasPathErrors && (
-                      <p className="text-xs text-red-600 dark:text-red-400 mt-2">
+                      <p className="text-xs text-error-600 dark:text-error-400 mt-2">
                         Fix invalid excluded paths before saving.
                       </p>
                     )}
@@ -472,7 +473,7 @@ export default function Settings() {
                       {quarantineLoading ? (
                         <span className="animate-pulse">Loading...</span>
                       ) : quarantineError ? (
-                        <span className="text-red-500 dark:text-red-400">{quarantineError}</span>
+                        <span className="text-error-600 dark:text-error-400">{quarantineError}</span>
                       ) : (
                         <>Current: {formatBytes(quarantineSize)} / {formatBytes(settings.max_quarantine_size)}</>
                       )}
@@ -495,36 +496,36 @@ export default function Settings() {
                   <CardDescription>SpacePilot is designed with privacy in mind</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
+                  <div className="p-4 bg-success-bg dark:bg-success-bg/10 border border-success-bg/20 text-success-text rounded-lg">
                     <div className="flex items-center gap-3">
-                      <CheckCircle className="w-6 h-6 text-green-600 dark:text-green-400" />
+                      <CheckCircle className="w-6 h-6 text-success-600 dark:text-success-400" />
                       <div>
-                        <h4 className="font-medium text-green-800 dark:text-green-200">No Data Collection</h4>
-                        <p className="text-green-700 dark:text-green-300 text-sm">
+                        <h4 className="font-medium text-success-600 dark:text-success-400">No Data Collection</h4>
+                        <p className="text-success-600 dark:text-success-400 text-sm">
                           SpacePilot does not collect, transmit, or store any personal data. All scanning and analysis happens locally on your machine.
                         </p>
                       </div>
                     </div>
                   </div>
                   
-                  <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+                  <div className="p-4 bg-primary-100 dark:bg-primary-900/30 border border-primary-200 dark:border-primary-800 text-primary-900 dark:text-primary-100 rounded-lg">
                     <div className="flex items-center gap-3">
-                      <Shield className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                      <Shield className="w-6 h-6 text-primary-600 dark:text-primary-400" />
                       <div>
-                        <h4 className="font-medium text-blue-800 dark:text-blue-200">Local-First Architecture</h4>
-                        <p className="text-blue-700 dark:text-blue-300 text-sm">
+                        <h4 className="font-medium text-primary-600 dark:text-primary-400">Local-First Architecture</h4>
+                        <p className="text-primary-600 dark:text-primary-400 text-sm">
                           All file metadata, scan results, and cleanup history are stored in a local SQLite database. Nothing leaves your computer.
                         </p>
                       </div>
                     </div>
                   </div>
                   
-                  <div className="p-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg">
+                  <div className="p-4 bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg">
                     <div className="flex items-center gap-3">
-                      <AlertTriangle className="w-6 h-6 text-purple-600 dark:text-purple-400" />
+                      <AlertTriangle className="w-6 h-6 text-surface-500 dark:text-surface-400" />
                       <div>
-                        <h4 className="font-medium text-purple-800 dark:text-purple-200">No Network Required</h4>
-                        <p className="text-purple-700 dark:text-purple-300 text-sm">
+                        <h4 className="font-medium text-surface-500 dark:text-surface-400">No Network Required</h4>
+                        <p className="text-surface-500 dark:text-surface-400 text-sm">
                           SpacePilot works completely offline. No internet connection is required for any functionality.
                         </p>
                       </div>
@@ -587,7 +588,7 @@ export default function Settings() {
                     </Card>
                     <Card className="text-center p-4">
                       <CardContent>
-                        <div className="text-3xl font-bold text-green-600 dark:text-green-400">WAL Mode</div>
+                        <div className="text-3xl font-bold text-success-600 dark:text-success-400">WAL Mode</div>
                         <div className="text-sm text-surface-500 dark:text-surface-400">Journal Mode</div>
                       </CardContent>
                     </Card>

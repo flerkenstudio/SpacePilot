@@ -18,6 +18,8 @@ import { VirtualList } from '@/components/ui/VirtualList';
 import { analyzerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { LargeFile } from '@/types';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { LoadingState } from '@/components/ui/LoadingState';
 
 export default function LargeFiles() {
   const navigate = useNavigate();
@@ -166,14 +168,21 @@ export default function LargeFiles() {
 
   return (
     <div className="large-files space-y-6">
-      <div className="sp-page-header">
-        <h1 className="sp-page-title">Large Files</h1>
-        <p className="sp-page-description">
-          {large_files.length} files larger than {formatBytes(threshold)} • {formatBytes(
-            totalSize
-          )} total
-        </p>
-      </div>
+      <PageHeader
+        title="Large Files"
+        description={
+          <>
+            {large_files.length} files larger than {formatBytes(threshold)} • {formatBytes(
+              totalSize
+            )} total
+          </>
+        }
+        action={
+          <Button variant="ghost" size="sm" onClick={() => loadLargeFiles(threshold)} icon={<RefreshCw className="w-4 h-4" />}>
+            Refresh
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div>
@@ -254,7 +263,7 @@ export default function LargeFiles() {
 
       {error && (
         <div className="sp-alert sp-alert-error mt-4">
-          <AlertTriangle className="w-5 h-5 sp-alert-icon" />
+          <AlertTriangle className="w-5 h-5" />
           <span>{error}</span>
           <Button variant="ghost" size="sm" onClick={() => loadLargeFiles(threshold)}>
             Retry
@@ -265,8 +274,7 @@ export default function LargeFiles() {
       {loading ? (
         <Card>
           <CardContent className="py-12 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-            <p className="text-surface-500 dark:text-surface-400">Loading large files…</p>
+            <LoadingState message="Loading large files…" />
           </CardContent>
         </Card>
       ) : filteredFiles.length === 0 ? (

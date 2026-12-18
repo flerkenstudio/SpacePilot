@@ -16,6 +16,10 @@ import { historyApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { ScanSession, CleanupOperation, QuarantineRecord } from '@/types';
 import './ScanHistory.css';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function ScanHistory() {
   const { setCurrentSession } = useStore();
@@ -67,11 +71,11 @@ export default function ScanHistory() {
   
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'completed': return <Badge variant="green">{status}</Badge>;
-      case 'running': return <Badge variant="blue">{status}</Badge>;
-      case 'cancelled': return <Badge variant="yellow">{status}</Badge>;
-      case 'failed': return <Badge variant="red">{status}</Badge>;
-      default: return <Badge variant="gray">{status}</Badge>;
+      case 'completed': return <StatusBadge variant="green">{status}</StatusBadge>;
+      case 'running': return <StatusBadge variant="blue">{status}</StatusBadge>;
+      case 'cancelled': return <StatusBadge variant="yellow">{status}</StatusBadge>;
+      case 'failed': return <StatusBadge variant="red">{status}</StatusBadge>;
+      default: return <StatusBadge variant="gray">{status}</StatusBadge>;
     }
   };
   
@@ -106,16 +110,16 @@ export default function ScanHistory() {
   
   return (
     <div className="scan-history">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-2">Scan History</h1>
-        <p className="text-surface-500 dark:text-surface-400">View past scans, cleanup operations, and quarantined files</p>
-      </div>
-
+      <PageHeader
+        title="Scan History"
+        description="View past scans, cleanup operations, and quarantined files"
+      />
+      
       {error && (
-        <div role="alert" className="mb-6 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
+        <div role="alert" className="mb-6 p-4 rounded-lg bg-error-bg border border-error-bg/20 text-error-text flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <span className="text-sm text-red-800 dark:text-red-200">{error}</span>
+            <AlertTriangle className="w-5 h-5 text-error-600 dark:text-error-400" />
+            <span className="text-sm">{error}</span>
           </div>
           <Button variant="ghost" size="sm" onClick={loadHistory}>Retry</Button>
         </div>
@@ -148,19 +152,17 @@ export default function ScanHistory() {
           {loading ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-                <p className="text-surface-500 dark:text-surface-400">Loading scan history...</p>
+                <LoadingState message="Loading scan history..." />
               </CardContent>
             </Card>
           ) : scanHistory.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <HardDrive className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-2">No scan history</h3>
-                <p className="text-surface-500 dark:text-surface-400 mb-4">Start a scan from the Dashboard to see history here</p>
-                <Button onClick={() => navigate('/')} icon={<HardDrive className="w-4 h-4" />}>
-                  Go to Dashboard
-                </Button>
+                <EmptyState
+                  title="No scan history"
+                  description="Start a scan from the Dashboard to see history here"
+                  action={<Button onClick={() => navigate('/')} icon={<HardDrive className="w-4 h-4" />}>Go to Dashboard</Button>}
+                />
               </CardContent>
             </Card>
           ) : (
@@ -223,7 +225,7 @@ export default function ScanHistory() {
                             </div>
                             <div className="flex justify-between">
                               <dt className="text-surface-500 dark:text-surface-400">Errors</dt>
-                              <dd className="font-mono text-red-600 dark:text-red-400">{session.error_count}</dd>
+                              <dd className="font-mono text-error-600 dark:text-error-400">{session.error_count}</dd>
                             </div>
                             <div className="flex justify-between">
                               <dt className="text-surface-500 dark:text-surface-400">Duration</dt>
@@ -258,16 +260,16 @@ export default function ScanHistory() {
           {loading ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-                <p className="text-surface-500 dark:text-surface-400">Loading cleanup history...</p>
+                <LoadingState message="Loading cleanup history..." />
               </CardContent>
             </Card>
           ) : cleanupHistory.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <Trash2 className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-2">No cleanup history</h3>
-                <p className="text-surface-500 dark:text-surface-400">Cleanup operations will appear here</p>
+                <EmptyState
+                  title="No cleanup history"
+                  description="Cleanup operations will appear here"
+                />
               </CardContent>
             </Card>
           ) : (
@@ -275,8 +277,8 @@ export default function ScanHistory() {
               <Card key={operation.id} className="cleanup-entry">
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4">
-                      <Trash2 className="w-6 h-6 text-red-600 dark:text-red-400" />
+                    <div className="flex items-center gap-4 flex-wrap">
+                      <Trash2 className="w-6 h-6 text-error-600 dark:text-error-400" />
                       <div>
                         <div className="flex items-center gap-3 flex-wrap">
                           <span className="font-medium">Cleanup Operation</span>
@@ -307,12 +309,12 @@ export default function ScanHistory() {
       {activeTab === 'quarantine' && (
         <div className="space-y-4">
           {restoreMessage && (
-            <Card className={restoreMessage.type === 'success' ? 'border-green-200 dark:border-green-800' : 'border-red-200 dark:border-red-800'}>
+            <Card className={restoreMessage.type === 'success' ? 'border-success-bg dark:border-success-bg/30' : 'border-error-bg dark:border-error-bg/30'}>
               <CardContent className="flex items-start gap-3 p-4">
-                <div className={`w-5 h-5 mt-0.5 ${restoreMessage.type === 'success' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                <div className={`w-5 h-5 mt-0.5 ${restoreMessage.type === 'success' ? 'text-success-600 dark:text-success-400' : 'text-error-600 dark:text-error-400'}`}>
                   {restoreMessage.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
                 </div>
-                <span className={`text-sm ${restoreMessage.type === 'success' ? 'text-green-800 dark:text-green-400' : 'text-red-800 dark:text-red-400'}`}>
+                <span className={`text-sm ${restoreMessage.type === 'success' ? 'text-success-800 dark:text-success-400' : 'text-error-800 dark:text-error-400'}`}>
                   {restoreMessage.text}
                 </span>
               </CardContent>
@@ -321,16 +323,17 @@ export default function ScanHistory() {
           {loading ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-                <p className="text-surface-500 dark:text-surface-400">Loading quarantine records...</p>
+                <LoadingState message="Loading quarantine records..." />
               </CardContent>
             </Card>
           ) : quarantineRecords.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
-                <Download className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-2">Quarantine is empty</h3>
-                <p className="text-surface-500 dark:text-surface-400">Files moved to quarantine will appear here</p>
+                <EmptyState
+                  title="Quarantine is empty"
+                  description="Files moved to quarantine will appear here"
+                  icon={<Download className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+                />
               </CardContent>
             </Card>
           ) : (
@@ -339,7 +342,7 @@ export default function ScanHistory() {
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between gap-4 flex-wrap">
                     <div className="flex items-center gap-4 flex-1 min-w-0">
-                      <Download className="w-6 h-6 text-yellow-600 dark:text-yellow-400" />
+                      <Download className="w-6 h-6 text-warning-600 dark:text-warning-400" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-3 flex-wrap">
                           <span className="font-mono text-sm truncate">{record.name}</span>

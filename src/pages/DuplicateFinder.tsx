@@ -17,10 +17,12 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { VirtualList } from '@/components/ui/VirtualList';
 import { analyzerApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { CleanupOperation, DuplicateGroup, DuplicateFile } from '@/types';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 
 export default function DuplicateFinder() {
   const navigate = useNavigate();
@@ -153,7 +155,6 @@ export default function DuplicateFinder() {
   const totalDuplicates = duplicate_groups.reduce((sum, g) => sum + g.file_count - 1, 0);
 
   const FILE_ROW_HEIGHT = 52;
-  const FILE_LIST_HEIGHT = 200;
 
   if (!current_session) {
     return (
@@ -174,13 +175,15 @@ export default function DuplicateFinder() {
 
   return (
     <div className="duplicate-finder space-y-6">
-      <div className="sp-page-header">
-        <h1 className="sp-page-title">Duplicate Finder</h1>
-        <p className="sp-page-description">
-          {duplicate_groups.length} duplicate groups • {totalDuplicates} duplicate files •{' '}
-          {formatBytes(totalReclaimable)} reclaimable
-        </p>
-      </div>
+      <PageHeader
+        title="Duplicate Finder"
+        description={
+          <>
+            {duplicate_groups.length} duplicate groups • {totalDuplicates} duplicate files •{' '}
+            {formatBytes(totalReclaimable)} reclaimable
+          </>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div>
@@ -215,7 +218,7 @@ export default function DuplicateFinder() {
 
       {error && (
         <div className="sp-alert sp-alert-error">
-          <AlertTriangle className="w-5 h-5 sp-alert-icon" />
+          <AlertTriangle className="w-5 h-5" />
           <span>{error}</span>
           <Button variant="ghost" size="sm" onClick={() => loadDuplicates(minSize)}>
             Retry
@@ -226,8 +229,7 @@ export default function DuplicateFinder() {
       {loading ? (
         <Card>
           <CardContent className="py-12 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-            <p className="text-surface-500 dark:text-surface-400">Finding duplicates…</p>
+            <LoadingState message="Finding duplicates…" />
           </CardContent>
         </Card>
       ) : duplicate_groups.length === 0 ? (
@@ -290,6 +292,7 @@ export default function DuplicateFinder() {
                         onClick={() => toggleGroup(group.hash)}
                         className="p-1 rounded hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
                         aria-expanded={isExpanded}
+                        aria-label={isExpanded ? 'Collapse' : 'Expand'}
                       >
                         {isExpanded ? (
                           <ChevronDown className="w-5 h-5" />
@@ -344,74 +347,66 @@ export default function DuplicateFinder() {
                         <div className="w-24 px-2 py-1">Actions</div>
                       </div>
 
-                      <VirtualList
-                        items={group.files}
-                        itemHeight={FILE_ROW_HEIGHT}
-                        containerHeight={FILE_LIST_HEIGHT}
-                        overscan={3}
-                        getItemKey={(file: DuplicateFile) => file.path}
-                        selectedKey={null}
-                        ariaLabel={`Duplicate files for group ${group.hash.substring(0, 8)}`}
-                        renderItem={(file: DuplicateFile, index: number, _isSelected: boolean) => {
-                          const isSelected = selectedFiles.has(file.path);
-                          const isFirst = index === 0;
-                          return (
-                            <div
-                              className={`flex items-center gap-2 border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-surface-50 dark:hover:bg-surface-800/50'} transition-colors`}
-                              style={{ height: FILE_ROW_HEIGHT }}
-                            >
-                              <div className="w-10 px-2 py-2 text-center">
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => toggleFileSelection(file.path)}
-                                  disabled={isFirst}
-                                  className="w-4 h-4 rounded border border-surface-300 text-primary-600 focus:ring-primary-500"
-                                />
-                              </div>
-                              <div className="flex-1 px-2 py-2">
-                                <div className="flex items-center gap-2">
-                                  {isFirst && (
-                                    <span className="text-success-600 dark:text-success-400" title="Original (first found)">
-                                      ★
-                                    </span>
-                                  )}
-                                  <span className="font-mono text-sm truncate max-w-[250px]">
-                                    {file.name}
+                      {group.files.map((file: DuplicateFile, index: number) => {
+                        const isSelected = selectedFiles.has(file.path);
+                        const isFirst = index === 0;
+                        return (
+                          <div
+                            key={file.path}
+                            className={`flex items-center gap-2 border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-surface-50 dark:hover:bg-surface-800/50'} transition-colors`}
+                            style={{ height: FILE_ROW_HEIGHT }}
+                          >
+                            <div className="w-10 px-2 py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleFileSelection(file.path)}
+                                disabled={isFirst}
+                                className="w-4 h-4 rounded border border-surface-300 text-primary-600 focus:ring-primary-500"
+                              />
+                            </div>
+                            <div className="flex-1 px-2 py-2">
+                              <div className="flex items-center gap-2">
+                                {isFirst && (
+                                  <span className="text-success-600 dark:text-success-400" title="Original (first found)">
+                                    ★
                                   </span>
-                                </div>
-                              </div>
-                              <div className="w-24 px-2 py-2 font-mono text-sm text-surface-900 dark:text-surface-100">
-                                {formatBytes(file.size)}
-                              </div>
-                              <div className="w-32 px-2 py-2 text-sm text-surface-500 dark:text-surface-400">
-                                {new Date(file.modified_at * 1000).toLocaleString()}
-                              </div>
-                              <div className="w-64 px-2 py-2 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.path}>
-                                {file.path}
-                              </div>
-                              <div className="w-24 px-2 py-2">
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handlePreview(file.path)}
-                                    icon={<Eye className="w-4 h-4" />}
-                                    aria-label="Preview"
-                                  />
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleOpenFolder(file.path)}
-                                    icon={<FolderOpen className="w-4 h-4" />}
-                                    aria-label="Open folder"
-                                  />
-                                </div>
+                                )}
+                                <span className="font-mono text-sm truncate max-w-[250px]">
+                                  {file.name}
+                                </span>
                               </div>
                             </div>
-                          );
-                        }}
-                      />
+                            <div className="w-24 px-2 py-2 font-mono text-sm text-surface-900 dark:text-surface-100">
+                              {formatBytes(file.size)}
+                            </div>
+                            <div className="w-32 px-2 py-2 text-sm text-surface-500 dark:text-surface-400">
+                              {new Date(file.modified_at * 1000).toLocaleString()}
+                            </div>
+                            <div className="w-64 px-2 py-2 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.path}>
+                              {file.path}
+                            </div>
+                            <div className="w-24 px-2 py-2">
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handlePreview(file.path)}
+                                  icon={<Eye className="w-4 h-4" />}
+                                  aria-label="Preview"
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleOpenFolder(file.path)}
+                                  icon={<FolderOpen className="w-4 h-4" />}
+                                  aria-label="Open folder"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </CardContent>
                   )}
                 </Card>
@@ -464,45 +459,30 @@ export default function DuplicateFinder() {
       )}
 
       {showConfirm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-dup-title">
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <CardTitle id="confirm-dup-title">Confirm Duplicate Cleanup</CardTitle>
-              <CardDescription>
-                Are you sure you want to{' '}
-                {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'}
-                {selectedFiles.size} selected duplicate file(s)?
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button
-                onClick={() => confirmCleanup(pendingMethod)}
-                disabled={cleaning}
-                className="sp-btn sp-btn-primary sp-btn-full"
-                icon={
-                  pendingMethod === 'recycle_bin'
-                    ? <Trash2 className="w-4 h-4" />
-                    : <Download className="w-4 h-4" />
-                }
-              >
-                {pendingMethod === 'recycle_bin'
-                  ? 'Confirm Move to Recycle Bin'
-                  : 'Confirm Move to Quarantine'}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setShowConfirm(false)}
-                className="sp-btn sp-btn-ghost sp-btn-full"
-              >
-                Cancel
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+        <ConfirmationDialog
+          open={showConfirm}
+          title="Confirm Duplicate Cleanup"
+          description={
+            <>
+              Are you sure you want to{' '}
+              {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'}
+              {selectedFiles.size} selected duplicate file(s)?
+            </>
+          }
+          onConfirm={() => confirmCleanup(pendingMethod)}
+          onCancel={() => setShowConfirm(false)}
+          confirmLabel={
+            pendingMethod === 'recycle_bin'
+              ? 'Confirm Move to Recycle Bin'
+              : 'Confirm Move to Quarantine'
+          }
+          variant="danger"
+          confirmLoading={cleaning}
+        />
       )}
 
       {cleanupResult && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <Card className="w-full max-w-md">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

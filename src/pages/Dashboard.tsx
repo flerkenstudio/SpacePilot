@@ -16,6 +16,11 @@ import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
 import { drivesApi, historyApi, scannerApi } from '@/services/api';
 import { useStore } from '@/store';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { MetricCard } from '@/components/ui/MetricCard';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -79,7 +84,7 @@ export default function Dashboard() {
   const handleScanAll = async () => {
     const fixedDrives = drives
       .filter((d) => d.drive_type === 'fixed' && d.is_accessible)
-        .map((d) => d.letter);
+      .map((d) => d.letter);
 
     if (fixedDrives.length === 0) {
       setLastError('No accessible fixed drives found');
@@ -154,84 +159,42 @@ export default function Dashboard() {
     }
   };
 
+  const accessibleDrives = drives.filter((d) => d.is_accessible);
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-600 border-t-transparent" />
+      <div className="flex h-full items-center justify-center">
+        <LoadingState message="Loading drives…" />
       </div>
     );
   }
 
   return (
     <div className="dashboard space-y-6">
-      {/* Header */}
-      <div className="sp-page-header">
-        <h1 className="sp-page-title">Dashboard</h1>
-        <p className="sp-page-description">Overview of your storage and connected drives</p>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description="Overview of your storage and connected drives"
+        action={
+          <Button variant="ghost" size="sm" onClick={loadDrives} icon={<RefreshCw className="w-4 h-4" />}>
+            Refresh
+          </Button>
+        }
+      />
 
-      {/* Error state banner (kept visible - never hidden) */}
+      {/* Error banner (kept visible - never hidden) */}
       {current_session?.status === 'failed' && (
         <div className="sp-alert sp-alert-error">
-          <AlertTriangle className="w-5 h-5 sp-alert-icon" />
+          <AlertTriangle className="w-5 h-5" />
           <span>Last scan encountered an error. You can start a new scan below.</span>
         </div>
       )}
 
       {/* Overview metrics */}
       <div className="sp-grid-4">
-        <Card className="sp-metric-card">
-          <CardContent className="p-0 sp-card-content">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="sp-metric-label">Total Storage</p>
-                <p className="sp-metric-value">{formatBytes(totalSpace)}</p>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center">
-                <HardDrive className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="sp-metric-card">
-          <CardContent className="p-0 sp-card-content">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="sp-metric-label">Used Space</p>
-                <p className="sp-metric-value">{formatBytes(usedSpace)}</p>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="sp-metric-card">
-          <CardContent className="p-0 sp-card-content">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="sp-metric-label">Free Space</p>
-                <p className="sp-metric-value">{formatBytes(freeSpace)}</p>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="sp-metric-card">
-          <CardContent className="p-0 sp-card-content">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="sp-metric-label">Connected Drives</p>
-                <p className="sp-metric-value">{drives.filter((d) => d.is_accessible).length}</p>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                <Copy className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <MetricCard label="Total Storage" value={formatBytes(totalSpace)} icon={<HardDrive className="w-5 h-5" />} />
+        <MetricCard label="Used Space" value={formatBytes(usedSpace)} icon={<AlertTriangle className="w-5 h-5" />} variant="primary" />
+        <MetricCard label="Free Space" value={formatBytes(freeSpace)} icon={<CheckCircle className="w-5 h-5" />} variant="success" />
+        <MetricCard label="Connected Drives" value={accessibleDrives.length} icon={<Copy className="w-5 h-5" />} />
       </div>
 
       {/* Storage usage card */}
@@ -315,7 +278,7 @@ export default function Dashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Scan in Progress</CardTitle>
-            <CardDescription>Scanning {scan_progress.files_scanned.toLocaleString()} files...</CardDescription>
+            <CardDescription>Scanning {scan_progress.files_scanned.toLocaleString()} files…</CardDescription>
           </CardHeader>
           <CardContent>
             <Progress
@@ -343,28 +306,25 @@ export default function Dashboard() {
             <CardTitle>Connected Drives</CardTitle>
             <CardDescription>{drives.length} drive(s) detected</CardDescription>
           </div>
-          <Button variant="ghost" size="sm" onClick={loadDrives} icon={<RefreshCw className="w-4 h-4" />}>
-            Refresh
-          </Button>
         </CardHeader>
-        <CardContent className="p-0 sp-card-content">
+        <CardContent className="p-0">
           {drives.length === 0 ? (
-            <div className="sp-empty-state">
-              <HardDrive className="sp-empty-icon" />
-              <h3 className="sp-empty-title">No drives detected</h3>
-              <p className="sp-empty-description">Click Refresh to check for connected drives</p>
-            </div>
+            <EmptyState
+              title="No drives detected"
+              description="Click Refresh to check for connected drives"
+              icon={<HardDrive className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="sp-table">
                 <thead>
                   <tr>
-                    <th className="sp-table-th">Drive</th>
-                    <th className="sp-table-th">Label</th>
-                    <th className="sp-table-th">Type</th>
-                    <th className="sp-table-th">Usage</th>
-                    <th className="sp-table-th">Status</th>
-                    <th className="sp-table-th">Actions</th>
+                    <th className="sp-table-header">Drive</th>
+                    <th className="sp-table-header">Label</th>
+                    <th className="sp-table-header">Type</th>
+                    <th className="sp-table-header">Usage</th>
+                    <th className="sp-table-header">Status</th>
+                    <th className="sp-table-header">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -384,9 +344,9 @@ export default function Dashboard() {
                       </td>
                       <td className="sp-table-cell">
                         {drive.is_accessible ? (
-                          <Badge variant="green">Accessible</Badge>
+                          <StatusBadge variant="green">Accessible</StatusBadge>
                         ) : (
-                          <Badge variant="red">Inaccessible</Badge>
+                          <StatusBadge variant="red">Inaccessible</StatusBadge>
                         )}
                       </td>
                       <td className="sp-table-cell">

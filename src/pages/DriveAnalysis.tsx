@@ -9,6 +9,7 @@ import {
   PieChart,
   HardDrive,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -17,6 +18,9 @@ import { Progress } from '@/components/ui/Progress';
 import { analyzerApi, drivesApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { CategoryStats, Drive, FolderNode, ExtensionStat } from '@/types';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
 
 type AnalysisTab = 'overview' | 'folders' | 'extensions' | 'large-files';
 
@@ -178,27 +182,21 @@ export default function DriveAnalysis() {
 
   return (
     <div className="drive-analysis space-y-6">
-      <div className="sp-page-header">
-        <h1 className="sp-page-title">Drive Analysis</h1>
-        <p className="sp-page-description">
-          {driveLetter}:{drive?.label || 'Local Disk'}
-        </p>
-      </div>
+      <PageHeader
+        title="Drive Analysis"
+        description={`${driveLetter}:${drive?.label || 'Local Disk'}`}
+        action={
+          <Button variant="ghost" size="sm" onClick={loadAnalysis} icon={<RefreshCw className="w-4 h-4" />}>
+            Refresh
+          </Button>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <div className="flex items-center gap-3 p-4 rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900">
+      {drive && (
+        <div className="flex items-center gap-4 p-4 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800">
           <div className="p-3 rounded-lg bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center">
             <HardDrive className="w-8 h-8 text-primary-600 dark:text-primary-400" />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100">{driveLetter}:</h1>
-            <p className="text-sm text-surface-500 dark:text-surface-400">
-              {drive?.label || 'Local Disk'}
-            </p>
-          </div>
-        </div>
-
-        {drive && (
           <div className="flex-1 min-w-[200px]">
             <Progress
               value={drive.used_space}
@@ -213,8 +211,8 @@ export default function DriveAnalysis() {
               <span>{formatBytes(drive.free_space)} free</span>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="flex gap-2 border-b border-surface-200 dark:border-surface-700 pb-2">
         {[
@@ -234,12 +232,12 @@ export default function DriveAnalysis() {
               {tab.label}
             </button>
           );
-})}
+        })}
       </div>
 
       {error && (
         <div className="sp-alert sp-alert-error">
-          <AlertTriangle className="w-5 h-5 sp-alert-icon" />
+          <AlertTriangle className="w-5 h-5" />
           <span>{error}</span>
           <Button variant="ghost" size="sm" onClick={loadAnalysis}>
             Retry
@@ -349,12 +347,14 @@ export default function DriveAnalysis() {
           <CardContent>
             {loading ? (
               <div className="flex justify-center py-8">
-                <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent" />
+                <LoadingState message="Loading folders…" />
               </div>
             ) : folderTree.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
-                No folder data available for this drive
-              </p>
+              <EmptyState
+                title="No folder data available for this drive"
+                description=""
+                icon={<Folder className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+              />
             ) : (
               <div className="folder-tree max-h-[600px] overflow-y-auto">
                 {folderTree.map((node) => renderFolderNode(node))}
@@ -378,19 +378,21 @@ export default function DriveAnalysis() {
           </CardHeader>
           <CardContent>
             {extensionStats.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
-                No extension statistics available
-              </p>
+              <EmptyState
+                title="No extension statistics available"
+                description=""
+                icon={<File className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="sp-table">
                   <thead>
                     <tr>
-                      <th className="sp-table-th">#</th>
-                      <th className="sp-table-th">Extension</th>
-                      <th className="sp-table-th">Files</th>
-                      <th className="sp-table-th">Total Size</th>
-                      <th className="sp-table-th">Distribution</th>
+                      <th className="sp-table-header">#</th>
+                      <th className="sp-table-header">Extension</th>
+                      <th className="sp-table-header">Files</th>
+                      <th className="sp-table-header">Total Size</th>
+                      <th className="sp-table-header">Distribution</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -434,23 +436,25 @@ export default function DriveAnalysis() {
           <CardContent>
             {loading ? (
               <div className="flex justify-center py-8">
-                <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent" />
+                <LoadingState message="Loading large files…" />
               </div>
             ) : large_files.length === 0 ? (
-              <p className="text-center text-surface-500 dark:text-surface-400 py-8">
-                No large files found
-              </p>
+              <EmptyState
+                title="No large files found"
+                description=""
+                icon={<Download className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="sp-table">
                   <thead>
                     <tr>
-                      <th className="sp-table-th">#</th>
-                      <th className="sp-table-th">File</th>
-                      <th className="sp-table-th">Size</th>
-                      <th className="sp-table-th">Type</th>
-                      <th className="sp-table-th">Modified</th>
-                      <th className="sp-table-th">Location</th>
+                      <th className="sp-table-header">#</th>
+                      <th className="sp-table-header">File</th>
+                      <th className="sp-table-header">Size</th>
+                      <th className="sp-table-header">Type</th>
+                      <th className="sp-table-header">Modified</th>
+                      <th className="sp-table-header">Location</th>
                     </tr>
                   </thead>
                   <tbody>

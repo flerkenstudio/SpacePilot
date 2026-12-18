@@ -15,6 +15,9 @@ import { Badge } from '@/components/ui/Badge';
 import { recommendationsApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { CleanupOperation } from '@/types';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 
 export default function SmartCleanup() {
   const navigate = useNavigate();
@@ -199,14 +202,21 @@ export default function SmartCleanup() {
 
   return (
     <div className="smart-cleanup space-y-6">
-      <div className="sp-page-header">
-        <h1 className="sp-page-title">Smart Cleanup</h1>
-        <p className="sp-page-description">
-          {recommendations.length} recommendations • {formatBytes(
-            recommendations.reduce((sum, r) => sum + r.estimated_reclaimable, 0)
-          )} potentially recoverable
-        </p>
-      </div>
+      <PageHeader
+        title="Smart Cleanup"
+        description={
+          <>
+            {recommendations.length} recommendations • {formatBytes(
+              recommendations.reduce((sum, r) => sum + r.estimated_reclaimable, 0)
+            )} potentially recoverable
+          </>
+        }
+        action={
+          <Button variant="ghost" size="sm" onClick={loadRecommendations} icon={<RefreshCw className="w-4 h-4" />}>
+            Refresh
+          </Button>
+        }
+      />
 
       <div className="sp-grid-6">
         <Card className="text-center p-4">
@@ -303,8 +313,7 @@ export default function SmartCleanup() {
       {loading ? (
         <Card>
           <CardContent className="py-12 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mx-auto mb-4" />
-            <p className="text-surface-500 dark:text-surface-400">Loading recommendations…</p>
+            <LoadingState message="Loading recommendations…" />
           </CardContent>
         </Card>
       ) : filteredRecommendations.length === 0 ? (
@@ -350,7 +359,7 @@ export default function SmartCleanup() {
               <table className="sp-table">
                 <thead>
                   <tr>
-                    <th className="sp-table-th w-12 text-center">
+                    <th className="sp-table-header w-12 text-center">
                       <input
                         type="checkbox"
                         aria-label="Select all filtered recommendations"
@@ -368,13 +377,13 @@ export default function SmartCleanup() {
                         className="w-4 h-4 rounded border border-surface-300 text-primary-600 focus:ring-primary-500 disabled:opacity-50"
                       />
                     </th>
-                    <th className="sp-table-th">File</th>
-                    <th className="sp-table-th">Type</th>
-                    <th className="sp-table-th">Risk</th>
-                    <th className="sp-table-th">Size</th>
-                    <th className="sp-table-th">Reclaimable</th>
-                    <th className="sp-table-th">Reason</th>
-                    <th className="sp-table-th">Path</th>
+                    <th className="sp-table-header">File</th>
+                    <th className="sp-table-header">Type</th>
+                    <th className="sp-table-header">Risk</th>
+                    <th className="sp-table-header">Size</th>
+                    <th className="sp-table-header">Reclaimable</th>
+                    <th className="sp-table-header">Reason</th>
+                    <th className="sp-table-header">Path</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -485,45 +494,30 @@ export default function SmartCleanup() {
       )}
 
       {showConfirm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-cleanup-title">
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <CardTitle id="confirm-cleanup-title">Confirm Cleanup</CardTitle>
-              <CardDescription>
-                Are you sure you want to{' '}
-                {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'}
-                {selectedItems.length} selected items ({formatBytes(selectedReclaimable)} reclaimable)?
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button
-                onClick={() => confirmCleanup(pendingMethod)}
-                disabled={cleaning}
-                className="sp-btn sp-btn-primary sp-btn-full"
-                icon={
-                  pendingMethod === 'recycle_bin'
-                    ? <Trash2 className="w-4 h-4" />
-                    : <Download className="w-4 h-4" />
-                }
-              >
-                {pendingMethod === 'recycle_bin'
-                  ? 'Confirm Move to Recycle Bin'
-                  : 'Confirm Move to Quarantine'}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setShowConfirm(false)}
-                className="sp-btn sp-btn-ghost sp-btn-full"
-              >
-                Cancel
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+        <ConfirmationDialog
+          open={showConfirm}
+          title="Confirm Cleanup"
+          description={
+            <>
+              Are you sure you want to{' '}
+              {pendingMethod === 'recycle_bin' ? 'move to Recycle Bin' : 'move to Quarantine'}
+              {selectedItems.length} selected items ({formatBytes(selectedReclaimable)} reclaimable)?
+            </>
+          }
+          onConfirm={() => confirmCleanup(pendingMethod)}
+          onCancel={() => setShowConfirm(false)}
+          confirmLabel={
+            pendingMethod === 'recycle_bin'
+              ? 'Confirm Move to Recycle Bin'
+              : 'Confirm Move to Quarantine'
+          }
+          variant="danger"
+          confirmLoading={cleaning}
+        />
       )}
 
       {cleanupResult && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <Card className="w-full max-w-md">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
