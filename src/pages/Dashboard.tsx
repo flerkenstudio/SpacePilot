@@ -44,6 +44,10 @@ export default function Dashboard() {
   const loadDrives = async () => {
     try {
       const drivesData = await drivesApi.getDrives();
+      if (!Array.isArray(drivesData)) {
+        setLastError('Failed to load drives: unexpected response from backend');
+        return;
+      }
       setDrives(drivesData);
 
       const fixedDrives = drivesData

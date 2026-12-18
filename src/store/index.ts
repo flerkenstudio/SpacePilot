@@ -72,7 +72,7 @@ export const useStore = create<AppState & StoreActions>()(
     (set) => ({
       ...initialState,
       
-      setDrives: (drives) => set({ drives }),
+      setDrives: (drives) => set({ drives: Array.isArray(drives) ? drives : [] }),
       
       setSelectedDrives: (selected_drives) => set({ selected_drives }),
       
@@ -86,13 +86,13 @@ export const useStore = create<AppState & StoreActions>()(
       
       setCurrentSession: (current_session) => set({ current_session }),
       
-      setCategoryStats: (category_stats) => set({ category_stats }),
+      setCategoryStats: (category_stats) => set({ category_stats: Array.isArray(category_stats) ? category_stats : [] }),
       
-      setLargeFiles: (large_files) => set({ large_files }),
+      setLargeFiles: (large_files) => set({ large_files: Array.isArray(large_files) ? large_files : [] }),
       
-      setDuplicateGroups: (duplicate_groups) => set({ duplicate_groups }),
+      setDuplicateGroups: (duplicate_groups) => set({ duplicate_groups: Array.isArray(duplicate_groups) ? duplicate_groups : [] }),
       
-      setRecommendations: (recommendations) => set({ recommendations, selected_recommendations: new Set() }),
+      setRecommendations: (recommendations) => set({ recommendations: Array.isArray(recommendations) ? recommendations : [], selected_recommendations: new Set() }),
 
       setSelectedRecommendations: (selected_recommendations) => set({ selected_recommendations: new Set(selected_recommendations) }),
 
@@ -118,7 +118,7 @@ export const useStore = create<AppState & StoreActions>()(
       
       clearRecommendationSelection: () => set({ selected_recommendations: new Set() }),
       
-      setCleanupHistory: (cleanup_history) => set({ cleanup_history }),
+      setCleanupHistory: (cleanup_history) => set({ cleanup_history: Array.isArray(cleanup_history) ? cleanup_history : [] }),
       
       addCleanupOperation: (op) => set((state) => ({
         cleanup_history: [op, ...state.cleanup_history],

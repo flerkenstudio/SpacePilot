@@ -206,7 +206,7 @@ export default function DriveAnalysis() {
               showLabel
               size="md"
             >
-              {((drive.used_space / drive.total_space) * 100).toFixed(1)}% used
+              {drive.total_space > 0 ? ((drive.used_space / drive.total_space) * 100).toFixed(1) : 0}% used
             </Progress>
             <div className="flex gap-4 text-sm text-surface-500 dark:text-surface-400 mt-1">
               <span>{formatBytes(drive.used_space)} / {formatBytes(drive.total_space)}</span>
