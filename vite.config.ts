@@ -16,5 +16,9 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    watch: {
+      // Exclude Rust/Tauri build artifacts and backend tree so Cargo file locks do not trigger EBUSY on Windows
+      ignored: ['**/src-tauri/target/**', '**/src-tauri/**'],
+    },
   },
 });
