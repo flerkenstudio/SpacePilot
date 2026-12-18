@@ -1,7 +1,6 @@
 use crate::models::*;
 use crate::scanner::Scanner;
 use crate::storage::Database;
-use serde_json;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::{mpsc, RwLock};
@@ -35,10 +34,11 @@ pub async fn start_scan(
     drive_letters: Vec<String>,
     scan_type: Option<String>,
 ) -> Result<ScanSession, String> {
-    let scan_type: ScanType = scan_type
-        .as_deref()
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or(ScanType::Full);
+    let scan_type: ScanType = match scan_type.as_deref().map(str::trim) {
+        Some(s) if s.eq_ignore_ascii_case("quick") => ScanType::Quick,
+        Some(s) if s.eq_ignore_ascii_case("incremental") => ScanType::Incremental,
+        _ => ScanType::Full,
+    };
 
     let state_lock = get_scanner_state().await;
 
@@ -49,11 +49,12 @@ pub async fn start_scan(
         }
     }
 
+    let started_at = chrono::Utc::now().timestamp();
     let session_id = db
         .create_scan_session(&ScanSession {
             id: None,
             drive_letters: drive_letters.clone(),
-            started_at: chrono::Utc::now().timestamp(),
+            started_at,
             completed_at: None,
             status: ScanSessionStatus::Running,
             total_files: 0,
@@ -68,7 +69,7 @@ pub async fn start_scan(
     let return_session = ScanSession {
         id: Some(session_id),
         drive_letters: drive_letters.clone(),
-        started_at: chrono::Utc::now().timestamp(),
+        started_at,
         completed_at: None,
         status: ScanSessionStatus::Running,
         total_files: 0,
@@ -117,10 +118,15 @@ pub async fn start_scan(
         match result {
             Ok(session) => {
                 final_session = session;
+                let stage = if final_session.status == ScanSessionStatus::Cancelled {
+                    ScanStage::Cancelled
+                } else {
+                    ScanStage::Completed
+                };
                 let _ = app_handle.emit(
                     "scan-progress",
                     ScanProgress {
-                        stage: ScanStage::Completed,
+                        stage,
                         current_path: String::new(),
                         files_scanned: final_session.total_files,
                         directories_scanned: final_session.total_directories,
@@ -130,7 +136,11 @@ pub async fn start_scan(
                         estimated_time_remaining: None,
                     },
                 );
-                let _ = app_handle.emit("scan-completed", final_session.clone());
+                if final_session.status == ScanSessionStatus::Cancelled {
+                    let _ = app_handle.emit("scan-cancelled", ());
+                } else {
+                    let _ = app_handle.emit("scan-completed", final_session.clone());
+                }
             }
             Err(e) => {
                 final_session.status = ScanSessionStatus::Failed;

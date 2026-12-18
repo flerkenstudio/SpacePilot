@@ -139,6 +139,7 @@ impl Scanner {
                 .scan_drive(
                     &drive_path,
                     session_id,
+                    session.started_at,
                     scan_type,
                     previous_records.as_ref(),
                     &settings,
@@ -258,6 +259,7 @@ impl Scanner {
         &self,
         root_path: &str,
         session_id: i64,
+        session_started_at: i64,
         scan_type: ScanType,
         previous_records: Option<&HashMap<String, FileRecord>>,
         settings: &UserSettings,
@@ -268,7 +270,7 @@ impl Scanner {
         let mut errors = 0u64;
         let mut file_count = 0u64;
         let mut dir_count = 0u64;
-        let start_time = std::time::Instant::now();
+        let mut running_total_size = 0u64;
 
         let walker = WalkDir::new(root_path)
             .follow_links(false)
@@ -352,6 +354,7 @@ impl Scanner {
                                     // Unchanged — reuse previous content hash, don't re-read file.
                                     let reuse_hash = prev.content_hash.clone();
                                     file_count += 1;
+                                    running_total_size += size;
 
                                     if file_count % 1000 == 0 {
                                         self.send_progress(ScanProgress {
@@ -359,16 +362,9 @@ impl Scanner {
                                             current_path: path_str.clone(),
                                             files_scanned: file_count,
                                             directories_scanned: dir_count,
-                                            total_size: files
-                                                .iter()
-                                                .map(|f: &FileRecord| f.size)
-                                                .sum::<u64>()
-                                                + folders
-                                                    .iter()
-                                                    .map(|f: &FolderRecord| f.size)
-                                                    .sum::<u64>(),
+                                            total_size: running_total_size,
                                             errors,
-                                            start_time: start_time.elapsed().as_secs() as i64,
+                                            start_time: session_started_at,
                                             estimated_time_remaining: None,
                                         })
                                         .await;
@@ -420,6 +416,7 @@ impl Scanner {
                         });
                     } else {
                         file_count += 1;
+                        running_total_size += size;
                         files.push(FileRecord {
                             id: None,
                             path: path_str.clone(),
@@ -445,10 +442,9 @@ impl Scanner {
                             current_path: path_str,
                             files_scanned: file_count,
                             directories_scanned: dir_count,
-                            total_size: files.iter().map(|f: &FileRecord| f.size).sum::<u64>()
-                                + folders.iter().map(|f: &FolderRecord| f.size).sum::<u64>(),
+                            total_size: running_total_size,
                             errors,
-                            start_time: start_time.elapsed().as_secs() as i64,
+                            start_time: session_started_at,
                             estimated_time_remaining: None,
                         })
                         .await;

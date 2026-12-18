@@ -11,10 +11,10 @@ interface EmptyStateProps extends HTMLAttributes<HTMLDivElement> {
 export function EmptyState({ title, description, icon, action, className = '', ...props }: EmptyStateProps) {
   return (
     <div className={`sp-empty-state ${className}`} {...props}>
-      {icon ?? <AlertTriangle className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
+      {icon ?? <AlertTriangle className="sp-empty-icon" />}
       <h3 className="sp-empty-title">{title}</h3>
       {description && <p className="sp-empty-description">{description}</p>}
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

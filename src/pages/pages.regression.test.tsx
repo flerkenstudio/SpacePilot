@@ -3,11 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { useStore } from '@/store';
 import Layout from '@/layouts/Layout';
+import Dashboard from '@/pages/Dashboard';
+import DriveAnalysis from '@/pages/DriveAnalysis';
 import SmartCleanup from '@/pages/SmartCleanup';
 import DuplicateFinder from '@/pages/DuplicateFinder';
 import LargeFiles from '@/pages/LargeFiles';
+import ScanHistory from '@/pages/ScanHistory';
 import Settings from '@/pages/Settings';
-import { analyzerApi, cleanerApi, settingsApi } from '@/services/api';
+import { analyzerApi, cleanerApi, drivesApi, historyApi, recommendationsApi, scannerApi, settingsApi } from '@/services/api';
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({
@@ -32,6 +35,7 @@ vi.mock('@/services/api', () => ({
     analyzeStorage: vi.fn().mockResolvedValue([]),
     getLargeFiles: vi.fn().mockResolvedValue([]),
     findDuplicates: vi.fn().mockResolvedValue([]),
+    generateRecommendations: vi.fn().mockResolvedValue([]),
     getFolderTree: vi.fn().mockResolvedValue([]),
     getExtensionStats: vi.fn().mockResolvedValue([]),
   },
@@ -221,8 +225,7 @@ describe('Frontend Regression Tests', () => {
       });
 
       // Expand group
-      const expandButtons = screen.getAllByRole('button');
-      fireEvent.click(expandButtons[1]);
+      fireEvent.click(screen.getByLabelText('Expand'));
 
       fireEvent.click(screen.getAllByLabelText('Preview')[0]);
       expect(openPath).toHaveBeenCalledWith('C:\\Docs\\orig.txt');
@@ -312,6 +315,191 @@ describe('Frontend Regression Tests', () => {
       fireEvent.click(screen.getByText('Save Settings'));
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to save settings: DB write failed');
+      });
+    });
+
+    it('persists theme changes immediately via updateSettings', async () => {
+      render(
+        <MemoryRouter>
+          <Settings />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByText('Light'));
+      await waitFor(() => {
+        expect(settingsApi.updateSettings).toHaveBeenCalledWith(
+          expect.objectContaining({ theme: 'light' })
+        );
+      });
+      expect(document.documentElement.classList.contains('light')).toBe(true);
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+    });
+  });
+
+  describe('Dashboard, DriveAnalysis, SmartCleanup & ScanHistory workflows', () => {
+    it('Dashboard keeps is_scanning true when starting a scan', async () => {
+      vi.mocked(drivesApi.getDrives).mockResolvedValue([
+        {
+          letter: 'C',
+          label: 'System',
+          filesystem: 'NTFS',
+          total_space: 500_000_000_000,
+          used_space: 200_000_000_000,
+          free_space: 300_000_000_000,
+          drive_type: 'fixed',
+          is_accessible: true,
+          is_system_drive: true,
+        },
+      ]);
+      vi.mocked(scannerApi.startScan).mockResolvedValue({
+        ...baseSession,
+        status: 'running',
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/drives" element={<div>Drive Analysis Route</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByText('Scan All Drives').length).toBeGreaterThan(0);
+      });
+
+      fireEvent.click(screen.getAllByText('Scan All Drives')[0]);
+      await waitFor(() => {
+        expect(scannerApi.startScan).toHaveBeenCalledWith(['C'], 'full');
+      });
+      expect(useStore.getState().is_scanning).toBe(true);
+    });
+
+    it('DriveAnalysis switches drives and renders nested folder hierarchy', async () => {
+      vi.mocked(drivesApi.getDrives).mockResolvedValue([
+        {
+          letter: 'C',
+          label: 'System',
+          filesystem: 'NTFS',
+          total_space: 500_000_000_000,
+          used_space: 200_000_000_000,
+          free_space: 300_000_000_000,
+          drive_type: 'fixed',
+          is_accessible: true,
+          is_system_drive: true,
+        },
+      ]);
+      vi.mocked(analyzerApi.getFolderTree).mockResolvedValue([
+        {
+          path: 'C:\\Projects',
+          name: 'Projects',
+          size: 1024 * 1024,
+          file_count: 5,
+          directory_count: 1,
+          modified_at: 1000,
+          parent_path: 'C:\\',
+          children: [
+            {
+              path: 'C:\\Projects\\Sub',
+              name: 'Sub',
+              size: 512 * 1024,
+              file_count: 2,
+              directory_count: 0,
+              modified_at: 1000,
+              parent_path: 'C:\\Projects',
+              children: [],
+            },
+          ],
+        },
+      ]);
+
+      render(
+        <MemoryRouter initialEntries={['/drives?drive=C']}>
+          <DriveAnalysis />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByText('Folder Hierarchy'));
+      await waitFor(() => {
+        expect(screen.getByText('Projects')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByText('Projects'));
+      expect(screen.getByText('Sub')).toBeInTheDocument();
+    });
+
+    it('SmartCleanup generates recommendations automatically when DB has none', async () => {
+      vi.mocked(recommendationsApi.getRecommendations).mockResolvedValueOnce([]);
+      vi.mocked(analyzerApi.generateRecommendations).mockResolvedValueOnce([
+        {
+          id: 10,
+          rec_type: 'temporary_files',
+          path: 'C:\\Temp\\old.tmp',
+          name: 'old.tmp',
+          size: 2048,
+          category: 'temporary',
+          risk_level: 'green',
+          reason: 'Temporary file detected',
+          description: '12 days old',
+          estimated_reclaimable: 2048,
+          is_eligible: true,
+          scan_session_id: 1,
+        },
+      ]);
+
+      render(
+        <MemoryRouter>
+          <SmartCleanup />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(analyzerApi.generateRecommendations).toHaveBeenCalledWith(1);
+        expect(screen.getByText('old.tmp')).toBeInTheDocument();
+      });
+    });
+
+    it('ScanHistory formats short durations and confirms quarantine restore via dialog', async () => {
+      vi.mocked(historyApi.getScanHistory).mockResolvedValue([
+        {
+          ...baseSession,
+          started_at: 1000,
+          completed_at: 1020,
+          scan_type: 'quick',
+        },
+      ]);
+      vi.mocked(historyApi.getQuarantineRecords).mockResolvedValue([
+        {
+          id: 7,
+          original_path: 'C:\\Temp\\q.tmp',
+          quarantine_path: 'C:\\Quarantine\\q.tmp',
+          name: 'q.tmp',
+          size: 1024,
+          deleted_at: 1020,
+          cleanup_operation_id: 1,
+        },
+      ]);
+
+      render(
+        <MemoryRouter>
+          <ScanHistory />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('20s')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText('Quarantine'));
+      await waitFor(() => {
+        expect(screen.getByText('q.tmp')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByText('Restore'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByText('Restore').slice(-1)[0]);
+
+      await waitFor(() => {
+        expect(cleanerApi.restoreFromQuarantine).toHaveBeenCalledWith(7);
       });
     });
   });

@@ -77,6 +77,7 @@ impl CleanupEngine {
             .map(|s| s.excluded_paths)
             .unwrap_or_default();
 
+        let mut succeeded_paths = Vec::new();
         for (path, rec_type) in &file_paths {
             let mut item = CleanupItem {
                 id: None,
@@ -122,6 +123,7 @@ impl CleanupEngine {
                 Ok(_) => {
                     item.status = CleanupItemStatus::Success;
                     operation.succeeded_count += 1;
+                    succeeded_paths.push(path.clone());
                 }
                 Err(e) => {
                     item.status = CleanupItemStatus::Failed;
@@ -134,6 +136,12 @@ impl CleanupEngine {
         }
 
         self.db.insert_cleanup_items(&items).await?;
+        if !succeeded_paths.is_empty() {
+            let _ = self
+                .db
+                .delete_recommendations_for_paths(scan_session_id, &succeeded_paths)
+                .await;
+        }
 
         operation.status = if operation.failed_count == 0 {
             CleanupStatus::Completed
@@ -159,10 +167,11 @@ impl CleanupEngine {
     ) -> Result<()> {
         let path = Path::new(path);
 
-        if !self
-            .safety
-            .is_cleanup_allowed(path.to_str().unwrap(), *rec_type)
-        {
+        if !self.safety.is_explicit_user_cleanup_allowed(
+            path.to_str().unwrap(),
+            *rec_type,
+            CleanupMethod::RecycleBin,
+        ) {
             return Err(anyhow::anyhow!("Cleanup not allowed for protected path"));
         }
 
@@ -229,10 +238,11 @@ impl CleanupEngine {
     ) -> Result<()> {
         let path = Path::new(path);
 
-        if !self
-            .safety
-            .is_cleanup_allowed(path.to_str().unwrap(), *rec_type)
-        {
+        if !self.safety.is_explicit_user_cleanup_allowed(
+            path.to_str().unwrap(),
+            *rec_type,
+            CleanupMethod::Quarantine,
+        ) {
             return Err(anyhow::anyhow!("Cleanup not allowed for protected path"));
         }
 
@@ -619,5 +629,62 @@ mod tests {
             .verify_file_identity(&file, &file, Some(&original_hash))
             .unwrap();
         assert!(!ok);
+    }
+
+    #[tokio::test]
+    async fn test_explicit_duplicate_quarantine_allowed_but_permanent_blocked() {
+        let (db, dir) = test_db().await;
+        let quarantine_dir = dir.path().join("quarantine");
+        let engine = CleanupEngine::new(db.clone(), quarantine_dir);
+
+        let session_id = db
+            .create_scan_session(&ScanSession {
+                id: None,
+                drive_letters: vec!["C".to_string()],
+                started_at: 0,
+                completed_at: Some(1),
+                status: ScanSessionStatus::Completed,
+                total_files: 1,
+                total_directories: 0,
+                total_size: 9,
+                error_count: 0,
+                scan_type: ScanType::Full,
+            })
+            .await
+            .unwrap();
+
+        let dup_file = dir.path().join("dup_copy.txt");
+        std::fs::write(&dup_file, b"duplicate").unwrap();
+
+        // Permanent deletion of DuplicateFiles must still be rejected.
+        let perm_op = engine
+            .cleanup_files(
+                session_id,
+                vec![(
+                    dup_file.to_string_lossy().to_string(),
+                    RecommendationType::DuplicateFiles,
+                )],
+                CleanupMethod::Permanent,
+            )
+            .await
+            .unwrap();
+        assert_eq!(perm_op.failed_count, 1);
+        assert!(dup_file.exists());
+
+        // Explicit user-confirmed Quarantine of DuplicateFiles must succeed.
+        let q_op = engine
+            .cleanup_files(
+                session_id,
+                vec![(
+                    dup_file.to_string_lossy().to_string(),
+                    RecommendationType::DuplicateFiles,
+                )],
+                CleanupMethod::Quarantine,
+            )
+            .await
+            .unwrap();
+        assert_eq!(q_op.succeeded_count, 1);
+        assert_eq!(q_op.failed_count, 0);
+        assert!(!dup_file.exists());
     }
 }

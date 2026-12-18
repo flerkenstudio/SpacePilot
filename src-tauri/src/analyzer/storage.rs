@@ -22,6 +22,7 @@ pub async fn get_folder_tree(
     .await?;
 
     let mut nodes: std::collections::HashMap<String, FolderNode> = std::collections::HashMap::new();
+    let drive_root = format!("{}:\\", drive_letter);
 
     for row in rows {
         let path: String = row.get("path");
@@ -32,7 +33,15 @@ pub async fn get_folder_tree(
         let modified_at: i64 = row.get("modified_at");
         let parent_path: String = row.get("parent_path");
 
-        let depth = path.matches('\\').count() as u32;
+        let rel = path
+            .strip_prefix(&drive_root)
+            .unwrap_or(&path)
+            .trim_matches('\\');
+        let depth = if rel.is_empty() {
+            0
+        } else {
+            rel.split('\\').count() as u32
+        };
         if depth > max_depth {
             continue;
         }
@@ -52,28 +61,43 @@ pub async fn get_folder_tree(
         );
     }
 
-    let mut roots = Vec::new();
-    let mut node_map: std::collections::HashMap<String, FolderNode> = nodes;
-    let mut child_links: Vec<(String, String)> = Vec::new();
+    let mut children_by_parent: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    let mut root_paths: Vec<String> = Vec::new();
 
-    for (path, node) in node_map.iter() {
-        let is_root =
-            node.parent_path.is_empty() || node.parent_path == format!("{}:\\", drive_letter);
+    for (path, node) in &nodes {
+        let is_root = node.parent_path.is_empty() || !nodes.contains_key(&node.parent_path);
         if is_root {
-            roots.push(node.clone());
+            root_paths.push(path.clone());
         } else {
-            child_links.push((path.clone(), node.parent_path.clone()));
+            children_by_parent
+                .entry(node.parent_path.clone())
+                .or_default()
+                .push(path.clone());
         }
     }
 
-    for (path, parent_path) in child_links {
-        let node = node_map.get(&path).cloned();
-        if let Some(node) = node {
-            if let Some(parent) = node_map.get_mut(&parent_path) {
-                parent.children.push(node);
-            }
+    fn build_subtree(
+        path: &str,
+        nodes: &std::collections::HashMap<String, FolderNode>,
+        children_by_parent: &std::collections::HashMap<String, Vec<String>>,
+    ) -> Option<FolderNode> {
+        let mut node = nodes.get(path)?.clone();
+        if let Some(child_paths) = children_by_parent.get(path) {
+            let mut children: Vec<FolderNode> = child_paths
+                .iter()
+                .filter_map(|cp| build_subtree(cp, nodes, children_by_parent))
+                .collect();
+            children.sort_by(|a, b| b.size.cmp(&a.size));
+            node.children = children;
         }
+        Some(node)
     }
+
+    let mut roots: Vec<FolderNode> = root_paths
+        .iter()
+        .filter_map(|rp| build_subtree(rp, &nodes, &children_by_parent))
+        .collect();
 
     roots.sort_by(|a, b| b.size.cmp(&a.size));
 
@@ -129,4 +153,86 @@ pub struct ExtensionStat {
     pub extension: String,
     pub count: u64,
     pub total_size: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{FolderRecord, ScanSession, ScanSessionStatus, ScanType};
+    use sqlx::SqlitePool;
+
+    #[tokio::test]
+    async fn test_get_folder_tree_includes_nested_children_sorted_by_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("tree.db");
+        let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", db_path.display()))
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let db = Database::new(pool);
+
+        let sid = db
+            .create_scan_session(&ScanSession {
+                id: None,
+                drive_letters: vec!["C".to_string()],
+                started_at: 1,
+                completed_at: Some(2),
+                status: ScanSessionStatus::Completed,
+                total_files: 10,
+                total_directories: 3,
+                total_size: 1000,
+                error_count: 0,
+                scan_type: ScanType::Full,
+            })
+            .await
+            .unwrap();
+
+        db.insert_folder_records(&[
+            FolderRecord {
+                id: None,
+                path: "C:\\Projects".to_string(),
+                name: "Projects".to_string(),
+                size: 800,
+                file_count: 5,
+                directory_count: 2,
+                modified_at: 1,
+                parent_path: "C:\\".to_string(),
+                drive_letter: "C".to_string(),
+                scan_session_id: sid,
+            },
+            FolderRecord {
+                id: None,
+                path: "C:\\Projects\\Small".to_string(),
+                name: "Small".to_string(),
+                size: 200,
+                file_count: 1,
+                directory_count: 0,
+                modified_at: 1,
+                parent_path: "C:\\Projects".to_string(),
+                drive_letter: "C".to_string(),
+                scan_session_id: sid,
+            },
+            FolderRecord {
+                id: None,
+                path: "C:\\Projects\\Large".to_string(),
+                name: "Large".to_string(),
+                size: 600,
+                file_count: 4,
+                directory_count: 0,
+                modified_at: 1,
+                parent_path: "C:\\Projects".to_string(),
+                drive_letter: "C".to_string(),
+                scan_session_id: sid,
+            },
+        ])
+        .await
+        .unwrap();
+
+        let tree = get_folder_tree(&db, sid, "C", 3).await.unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "Projects");
+        assert_eq!(tree[0].children.len(), 2);
+        assert_eq!(tree[0].children[0].name, "Large");
+        assert_eq!(tree[0].children[1].name, "Small");
+    }
 }

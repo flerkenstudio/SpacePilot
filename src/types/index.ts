@@ -108,6 +108,7 @@ export interface DuplicateFile {
   size: number;
   modified_at: number;
   hash: string;
+  file_index?: number;
 }
 
 export type RiskLevel = 'green' | 'yellow' | 'red';

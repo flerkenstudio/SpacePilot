@@ -8,11 +8,11 @@ interface LoadingStateProps extends HTMLAttributes<HTMLDivElement> {
 export function LoadingState({ message = 'Loading…', className = '', ...props }: LoadingStateProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center py-12 gap-3 ${className}`}
+      className={`flex flex-col items-center justify-center py-8 gap-2.5 ${className}`}
       {...props}
     >
-      <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent" />
-      <p className="text-surface-500 dark:text-surface-400 text-sm">{message}</p>
+      <div className="animate-spin rounded-full h-6 w-6 border-2 border-[var(--color-primary)] border-t-transparent" />
+      <p className="text-[13px] text-[var(--color-text-secondary)]">{message}</p>
     </div>
   );
 }

@@ -1,22 +1,32 @@
 import { useEffect, useCallback } from 'react';
 import { useStore } from '@/store';
+import { settingsApi } from '@/services/api';
 
 export function useTheme() {
   const { settings, setSettings } = useStore();
 
   const applyTheme = useCallback((theme: 'dark' | 'light' | 'system') => {
     const root = document.documentElement;
-    if (theme === 'system') {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      root.classList.toggle('dark', prefersDark);
-    } else {
-      root.classList.toggle('dark', theme === 'dark');
-    }
+    const isDark =
+      theme === 'system'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        : theme === 'dark';
+
+    root.classList.toggle('dark', isDark);
+    root.classList.toggle('light', !isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
   }, []);
 
-  const setTheme = (theme: 'dark' | 'light' | 'system') => {
-    setSettings({ theme });
-  };
+  const setTheme = useCallback(
+    (theme: 'dark' | 'light' | 'system') => {
+      setSettings({ theme });
+      const nextSettings = { ...useStore.getState().settings, theme };
+      void settingsApi.updateSettings(nextSettings).catch(() => {
+        // Ignore when backend is unavailable (e.g., tests or browser preview)
+      });
+    },
+    [setSettings]
+  );
 
   useEffect(() => {
     applyTheme(settings.theme);
@@ -32,5 +42,9 @@ export function useTheme() {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [settings.theme, applyTheme]);
 
-  return { theme: settings.theme, setTheme, initializeTheme: () => applyTheme(settings.theme) };
+  return {
+    theme: settings.theme,
+    setTheme,
+    initializeTheme: () => applyTheme(settings.theme),
+  };
 }

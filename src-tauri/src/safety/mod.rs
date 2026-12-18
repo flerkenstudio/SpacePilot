@@ -282,6 +282,40 @@ impl SafetyEngine {
         }
     }
 
+    /// Authorizes explicit user-confirmed cleanup actions (e.g. Duplicate Finder
+    /// selections moved to Recycle Bin or Quarantine) while strictly enforcing all
+    /// protected-path, reparse-point, and in-use invariants.
+    pub fn is_explicit_user_cleanup_allowed(
+        &self,
+        path: &str,
+        rec_type: RecommendationType,
+        method: CleanupMethod,
+    ) -> bool {
+        if self.is_cleanup_allowed(path, rec_type) {
+            return true;
+        }
+
+        if matches!(method, CleanupMethod::Permanent) {
+            return false;
+        }
+
+        if self.is_protected(path) {
+            return false;
+        }
+
+        let path = Path::new(path);
+        if self.is_reparse_point(path) || self.is_in_use(path) {
+            return false;
+        }
+
+        matches!(
+            rec_type,
+            RecommendationType::DuplicateFiles
+                | RecommendationType::InstallerFiles
+                | RecommendationType::OldDownloads
+        )
+    }
+
     pub fn validate_cleanup_path(&self, path: &str) -> Result<PathBuf> {
         let path = Path::new(path);
 

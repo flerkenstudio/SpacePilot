@@ -4,14 +4,29 @@ interface ProgressProps extends HTMLAttributes<HTMLDivElement> {
   value: number;
   max?: number;
   showLabel?: boolean;
+  labelRight?: string;
   variant?: 'default' | 'success' | 'warning' | 'error';
   size?: 'sm' | 'md' | 'lg';
 }
 
 export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
-  ({ className = '', value, max = 100, showLabel = false, variant = 'default', size = 'md', children, ...props }, ref) => {
-    const percentage = Math.min(Math.max((value / max) * 100, 0), 100);
-    const clampedValue = Math.min(Math.max(value, 0), max);
+  (
+    {
+      className = '',
+      value,
+      max = 100,
+      showLabel = false,
+      labelRight,
+      variant = 'default',
+      size = 'md',
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const safeMax = max > 0 ? max : 1;
+    const clampedValue = Math.min(Math.max(value, 0), max > 0 ? max : 0);
+    const percentage = max > 0 ? Math.min(Math.max((value / safeMax) * 100, 0), 100) : 0;
 
     const variantClasses = {
       default: '',
@@ -27,7 +42,11 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
     };
 
     return (
-      <div className={`sp-progress ${sizeClasses[size]} ${className}`} ref={ref} {...props}>
+      <div
+        className={`sp-progress ${sizeClasses[size]} ${showLabel ? 'mb-5' : ''} ${className}`}
+        ref={ref}
+        {...props}
+      >
         <div
           className={`sp-progress-bar ${variantClasses[variant]} ${sizeClasses[size]} transition-all duration-300 ease-out`}
           style={{ width: `${percentage}%` }}
@@ -38,8 +57,8 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
         />
         {showLabel && (
           <div className="sp-progress-label">
-            <span>{children || `${Math.round(percentage)}%`}</span>
-            <span>{clampedValue}/{max}</span>
+            <span className="truncate">{children || `${Math.round(percentage)}%`}</span>
+            <span className="font-mono flex-shrink-0">{labelRight ?? `${clampedValue}/${max}`}</span>
           </div>
         )}
       </div>

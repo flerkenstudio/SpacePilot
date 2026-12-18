@@ -28,21 +28,24 @@ export function ConfirmationDialog({
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md sp-card sp-card-padded">
-        <h2 id="confirm-dialog-title" className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">
+      <div className="w-full max-w-md sp-card sp-card-padded shadow-lg">
+        <h2 id="confirm-dialog-title" className="text-[16px] font-semibold text-[var(--color-text-primary)] mb-1.5">
           {title}
         </h2>
         {description && (
-          <p className="text-surface-500 dark:text-surface-400 text-sm mb-4">{description}</p>
+          <div className="text-[13px] text-[var(--color-text-secondary)] mb-4 leading-relaxed">
+            {description}
+          </div>
         )}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end">
           <Button
             variant="ghost"
+            size="sm"
             onClick={onCancel}
             disabled={confirmLoading}
           >
@@ -50,9 +53,9 @@ export function ConfirmationDialog({
           </Button>
           <Button
             variant={variant}
+            size="sm"
             onClick={onConfirm}
             loading={confirmLoading}
-            className="ml-2"
           >
             {confirmLabel}
           </Button>

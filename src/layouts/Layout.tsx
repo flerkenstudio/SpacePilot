@@ -1,13 +1,13 @@
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
-import { 
-  HardDrive, 
-  Trash2, 
-  Copy, 
-  FileText, 
-  History, 
+import {
+  HardDrive,
+  Trash2,
+  Copy,
+  FileText,
+  History,
   Settings,
-  Home,
+  LayoutDashboard,
   ChevronLeft,
   ChevronRight,
   Sun,
@@ -15,6 +15,8 @@ import {
   Monitor,
   AlertCircle,
   X,
+  Loader2,
+  Square,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useTheme } from '@/hooks/useTheme';
@@ -22,23 +24,32 @@ import { useStore } from '@/store';
 import { scannerApi } from '@/services/api';
 import type { UnlistenFn } from '@/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { formatBytes } from '@/utils/format';
 import './Layout.css';
 
-const navigation = [
-  { path: '/', label: 'Dashboard', icon: Home },
+const primaryNavigation = [
+  { path: '/', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/drives', label: 'Drive Analysis', icon: HardDrive },
   { path: '/cleanup', label: 'Smart Cleanup', icon: Trash2 },
   { path: '/duplicates', label: 'Duplicate Finder', icon: Copy },
   { path: '/large-files', label: 'Large Files', icon: FileText },
   { path: '/history', label: 'Scan History', icon: History },
+];
+
+const allNavigation = [
+  ...primaryNavigation,
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export default function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const {
+    is_scanning,
+    scan_progress,
+    current_session,
     last_error,
     setLastError,
     setScanProgress,
@@ -67,7 +78,9 @@ export default function Layout() {
           }
         });
         const unlistenCancelled = await scannerApi.onScanCancelled(() => {
-          if (active) setIsScanning(false);
+          if (active) {
+            setIsScanning(false);
+          }
         });
         if (active) {
           unlistenRefs.current = [
@@ -109,37 +122,74 @@ export default function Layout() {
     setTheme(nextTheme);
   };
 
-  const getThemeIcon = () => {
-    switch (theme) {
-      case 'dark': return <Moon className="w-5 h-5" />;
-      case 'light': return <Sun className="w-5 h-5" />;
-      default: return <Monitor className="w-5 h-5" />;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < allNavigation.length) {
+        e.preventDefault();
+        navigate(allNavigation[idx].path);
+      } else if (e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setTheme(theme === 'dark' ? 'light' : 'dark');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate, setTheme, theme]);
+
+  const handleQuickCancelScan = async () => {
+    try {
+      await scannerApi.cancelScan();
+    } catch (error) {
+      setLastError(`Failed to cancel scan: ${error}`);
     }
   };
 
-  const currentPage = navigation.find(n => n.path === location.pathname);
+  const getThemeIcon = () => {
+    switch (theme) {
+      case 'dark':
+        return <Moon className="w-4 h-4 flex-shrink-0" />;
+      case 'light':
+        return <Sun className="w-4 h-4 flex-shrink-0" />;
+      default:
+        return <Monitor className="w-4 h-4 flex-shrink-0" />;
+    }
+  };
+
+  const currentPage = allNavigation.find((n) => n.path === location.pathname);
 
   return (
-    <div className="sp-layout min-h-screen bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-50">
+    <div className="sp-layout">
       <aside className={`sp-sidebar ${collapsed ? 'collapsed' : ''}`}>
         <div className="sp-sidebar-header">
           {!collapsed && (
             <div className="sp-sidebar-logo">
-              <HardDrive className="w-7 h-7 text-primary-600 dark:text-primary-400" />
-              <span className="font-bold text-lg text-surface-900 dark:text-surface-100">SpacePilot</span>
+              <div className="w-6 h-6 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center flex-shrink-0">
+                <HardDrive className="w-4 h-4" />
+              </div>
+              <span className="font-semibold text-[14px] tracking-tight text-[var(--color-text-primary)] truncate">
+                SpacePilot
+              </span>
             </div>
           )}
           <button
+            type="button"
             onClick={() => setCollapsed(!collapsed)}
-            className="p-2 rounded-md hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
+            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] transition-colors"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {collapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+            {collapsed ? (
+              <ChevronRight className="w-4 h-4" />
+            ) : (
+              <ChevronLeft className="w-4 h-4" />
+            )}
           </button>
         </div>
 
         <nav className="sp-sidebar-nav" aria-label="Main navigation">
-          {navigation.map((item) => {
+          {primaryNavigation.map((item) => {
             const Icon = item.icon;
             const isActive = location.pathname === item.path;
             return (
@@ -148,41 +198,94 @@ export default function Layout() {
                 to={item.path}
                 className={`sp-sidebar-item ${isActive ? 'active' : ''} ${collapsed ? 'collapsed' : ''}`}
                 aria-current={isActive ? 'page' : undefined}
+                title={collapsed ? item.label : undefined}
               >
-                <Icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="nav-label">{item.label}</span>}
+                <Icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                {!collapsed && <span className="nav-label truncate">{item.label}</span>}
               </NavLink>
             );
           })}
         </nav>
 
         <div className="sp-sidebar-footer">
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`w-full justify-start ${collapsed ? 'collapsed' : ''}`}
+          <NavLink
+            to="/settings"
+            className={`sp-sidebar-item ${location.pathname === '/settings' ? 'active' : ''} ${collapsed ? 'collapsed' : ''}`}
+            aria-current={location.pathname === '/settings' ? 'page' : undefined}
+            title={collapsed ? 'Settings' : undefined}
+          >
+            <Settings className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+            {!collapsed && <span className="nav-label truncate">Settings</span>}
+          </NavLink>
+
+          <button
+            type="button"
             onClick={toggleTheme}
+            className={`sp-sidebar-item w-full text-left border-0 bg-transparent cursor-pointer ${collapsed ? 'collapsed' : ''}`}
             aria-label={`Current theme: ${theme}. Click to change.`}
+            title={`Theme: ${theme}`}
           >
             {getThemeIcon()}
-            {!collapsed && <span className="nav-label">Theme: {theme}</span>}
-          </Button>
+            {!collapsed && (
+              <span className="nav-label capitalize truncate">Theme: {theme}</span>
+            )}
+          </button>
+
+          {!collapsed && (
+            <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] text-[var(--color-text-muted)] flex items-center justify-between">
+              <span>v1.0.1</span>
+              <span>Local SQLite</span>
+            </div>
+          )}
         </div>
       </aside>
 
       <main className="sp-layout-main">
         <header className="sp-header">
-          <div className="flex items-center gap-4">
-            <HardDrive className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-            <span className="sp-header-title">{currentPage?.label || 'SpacePilot'}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs text-[var(--color-text-muted)] hidden sm:inline">
+              SpacePilot
+            </span>
+            <span className="text-xs text-[var(--color-text-muted)] hidden sm:inline">/</span>
+            <h1 className="sp-header-title truncate">{currentPage?.label || 'SpacePilot'}</h1>
           </div>
-          <div className="ml-auto flex items-center gap-3">
-            <StatusBadge
-              variant={theme === 'dark' ? 'gray' : 'gray'}
+
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {is_scanning ? (
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] text-xs font-medium">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>
+                  Scanning{scan_progress ? ` • ${scan_progress.files_scanned.toLocaleString()} files` : '…'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleQuickCancelScan}
+                  className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] text-[11px]"
+                  aria-label="Cancel active scan"
+                >
+                  <Square className="w-2.5 h-2.5" />
+                  Stop
+                </button>
+              </div>
+            ) : current_session ? (
+              <span className="text-xs text-[var(--color-text-muted)] hidden md:inline font-mono">
+                Session #{current_session.id ?? '—'} • {current_session.drive_letters.join(', ')}: •{' '}
+                {formatBytes(current_session.total_size)}
+              </span>
+            ) : null}
+
+            <Button
+              variant="ghost"
               size="sm"
+              onClick={toggleTheme}
+              aria-label={`Switch theme (current: ${theme})`}
+              title={`Theme: ${theme}`}
+              icon={getThemeIcon()}
             >
-              {theme}
-            </StatusBadge>
+              <StatusBadge variant="gray" size="sm" className="capitalize">
+                {theme}
+              </StatusBadge>
+            </Button>
           </div>
         </header>
 
@@ -190,16 +293,16 @@ export default function Layout() {
           {last_error && (
             <div
               role="alert"
-              className="mb-6 p-4 rounded-lg bg-error-bg border border-error-bg/20 text-error-text flex items-start justify-between gap-3"
+              className="sp-alert sp-alert-error mb-4 justify-between"
             >
-              <div className="flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-error-600 dark:text-error-400 flex-shrink-0 mt-0.5" />
-                <span className="text-sm">{last_error}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span className="text-[13px] truncate">{last_error}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setLastError(null)}
-                className="ml-auto p-1 hover:text-error-700 dark:hover:text-error-300 transition-colors"
+                className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors flex-shrink-0"
                 aria-label="Dismiss error"
               >
                 <X className="w-4 h-4" />

@@ -36,6 +36,17 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
+fn parse_scan_type(raw: Option<&str>) -> ScanType {
+    let trimmed = raw.unwrap_or("full").trim().trim_matches('"');
+    if trimmed.eq_ignore_ascii_case("quick") {
+        ScanType::Quick
+    } else if trimmed.eq_ignore_ascii_case("incremental") {
+        ScanType::Incremental
+    } else {
+        ScanType::Full
+    }
+}
+
 #[derive(Clone)]
 pub struct Database {
     pool: SqlitePool,
@@ -118,11 +129,7 @@ impl Database {
                 total_directories: row.get::<i64, _>("total_directories") as u64,
                 total_size: row.get::<i64, _>("total_size") as u64,
                 error_count: row.get::<i64, _>("error_count") as u64,
-                scan_type: serde_json::from_str(
-                    row.get::<Option<String>, _>("scan_type")
-                        .as_deref()
-                        .unwrap_or("full"),
-                )?,
+                scan_type: parse_scan_type(row.get::<Option<String>, _>("scan_type").as_deref()),
             });
         }
 
@@ -211,7 +218,7 @@ impl Database {
             r#"
             SELECT id, drive_letters, started_at, completed_at, status, total_files, total_directories, total_size, error_count, scan_type
             FROM scan_sessions
-            WHERE drive_letters = ? AND status = 'completed'
+            WHERE drive_letters = ? AND status IN ('completed', '"completed"')
             ORDER BY started_at DESC
             LIMIT 1
             "#
@@ -231,11 +238,7 @@ impl Database {
                 total_directories: r.get::<i64, _>("total_directories") as u64,
                 total_size: r.get::<i64, _>("total_size") as u64,
                 error_count: r.get::<i64, _>("error_count") as u64,
-                scan_type: serde_json::from_str(
-                    r.get::<Option<String>, _>("scan_type")
-                        .as_deref()
-                        .unwrap_or("full"),
-                )?,
+                scan_type: parse_scan_type(r.get::<Option<String>, _>("scan_type").as_deref()),
             })),
             None => Ok(None),
         }
@@ -433,6 +436,64 @@ impl Database {
         Ok(files)
     }
 
+    pub async fn replace_recommendations(
+        &self,
+        scan_session_id: i64,
+        recommendations: &[Recommendation],
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM recommendations WHERE scan_session_id = ?")
+            .bind(scan_session_id)
+            .execute(&mut *tx)
+            .await?;
+
+        for rec in recommendations {
+            sqlx::query(
+                r#"
+                INSERT INTO recommendations (rec_type, path, name, size, category, risk_level, reason, description, estimated_reclaimable, is_eligible, scan_session_id, metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                "#
+            )
+            .bind(serde_json::to_string(&rec.rec_type)?)
+            .bind(&rec.path)
+            .bind(&rec.name)
+            .bind(rec.size as i64)
+            .bind(serde_json::to_string(&rec.category)?)
+            .bind(serde_json::to_string(&rec.risk_level)?)
+            .bind(&rec.reason)
+            .bind(&rec.description)
+            .bind(rec.estimated_reclaimable as i64)
+            .bind(rec.is_eligible)
+            .bind(rec.scan_session_id)
+            .bind(rec.metadata.as_ref().map(serde_json::to_string).transpose()?)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn delete_recommendations_for_paths(
+        &self,
+        scan_session_id: i64,
+        paths: &[String],
+    ) -> Result<()> {
+        for chunk in paths.chunks(500) {
+            let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let query = format!(
+                "DELETE FROM recommendations WHERE scan_session_id = ? AND path IN ({})",
+                placeholders
+            );
+            let mut q = sqlx::query(&query).bind(scan_session_id);
+            for path in chunk {
+                q = q.bind(path);
+            }
+            q.execute(&self.pool).await?;
+        }
+        Ok(())
+    }
+
     pub async fn insert_recommendations(&self, recommendations: &[Recommendation]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
 
@@ -470,7 +531,7 @@ impl Database {
             FROM recommendations
             WHERE scan_session_id = ?
             ORDER BY 
-                CASE risk_level WHEN 'green' THEN 0 WHEN 'yellow' THEN 1 WHEN 'red' THEN 2 END,
+                CASE REPLACE(risk_level, '"', '') WHEN 'green' THEN 0 WHEN 'yellow' THEN 1 WHEN 'red' THEN 2 ELSE 3 END,
                 estimated_reclaimable DESC
             "#
         )
@@ -841,6 +902,39 @@ impl Database {
                     });
 
                 hash_map.insert(path, content_hash);
+            }
+        }
+
+        // Fallback to file_records.content_hash when recommendations has no entry (e.g. Duplicate Finder)
+        let missing: Vec<String> = paths
+            .iter()
+            .filter(|p| !hash_map.contains_key(*p))
+            .cloned()
+            .collect();
+
+        for chunk in missing.chunks(500) {
+            let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let query = format!(
+                r#"
+                SELECT path, content_hash
+                FROM file_records
+                WHERE scan_session_id = ? AND path IN ({}) AND content_hash IS NOT NULL
+                "#,
+                placeholders
+            );
+
+            let mut query_builder = sqlx::query(&query).bind(scan_session_id);
+            for path in chunk {
+                query_builder = query_builder.bind(path);
+            }
+
+            let rows = query_builder.fetch_all(&self.pool).await?;
+            for row in rows {
+                let path: String = row.get("path");
+                let content_hash: Option<String> = row.get("content_hash");
+                if content_hash.is_some() {
+                    hash_map.insert(path, content_hash);
+                }
             }
         }
 

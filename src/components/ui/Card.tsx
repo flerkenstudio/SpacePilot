@@ -9,9 +9,9 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
   ({ className = '', hover = false, padding = 'md', children, ...props }, ref) => {
     const paddingClasses = {
       none: '',
-      sm: 'sp-card-padded sm:sp-card-padded',
+      sm: 'sp-card-padded p-3',
       md: 'sp-card-padded',
-      lg: 'sp-card-padded',
+      lg: 'sp-card-padded p-5',
     };
 
     return (
@@ -40,7 +40,11 @@ CardHeader.displayName = 'CardHeader';
 
 export const CardTitle = forwardRef<HTMLHeadingElement, HTMLAttributes<HTMLHeadingElement>>(
   ({ className = '', children, ...props }, ref) => (
-    <h3 ref={ref} className={`text-xl font-semibold text-surface-900 dark:text-surface-100 ${className}`} {...props}>
+    <h3
+      ref={ref}
+      className={`text-xl text-[15px] leading-snug font-semibold text-surface-900 dark:text-surface-100 ${className}`}
+      {...props}
+    >
       {children}
     </h3>
   )
@@ -50,7 +54,7 @@ CardTitle.displayName = 'CardTitle';
 
 export const CardDescription = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLParagraphElement>>(
   ({ className = '', children, ...props }, ref) => (
-    <p ref={ref} className={`text-sm text-surface-500 dark:text-surface-400 mt-1 ${className}`} {...props}>
+    <p ref={ref} className={`text-sm text-[12px] text-surface-500 dark:text-surface-400 mt-1 ${className}`} {...props}>
       {children}
     </p>
   )

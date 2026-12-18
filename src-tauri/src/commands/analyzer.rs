@@ -49,8 +49,14 @@ pub async fn generate_recommendations(
     scan_session_id: i64,
 ) -> Result<Vec<Recommendation>, String> {
     let analyzer = Analyzer::new(db.inner().clone());
-    analyzer
+    let recs = analyzer
         .generate_recommendations(scan_session_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    db.replace_recommendations(scan_session_id, &recs)
+        .await
+        .map_err(|e| e.to_string())?;
+    db.get_recommendations(scan_session_id)
         .await
         .map_err(|e| e.to_string())
 }

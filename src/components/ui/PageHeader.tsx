@@ -3,17 +3,36 @@ import { HTMLAttributes, ReactNode } from 'react';
 interface PageHeaderProps extends HTMLAttributes<HTMLDivElement> {
   title: string;
   description?: string | ReactNode;
+  breadcrumb?: string;
   action?: ReactNode;
 }
 
-export function PageHeader({ title, description, action, className = '', ...props }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  description,
+  breadcrumb,
+  action,
+  className = '',
+  ...props
+}: PageHeaderProps) {
   return (
-    <div className={`mb-6 flex items-center justify-between ${className}`} {...props}>
-      <div>
-        <h2 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-1">{title}</h2>
-        {description && <p className="text-surface-500 dark:text-surface-400">{description}</p>}
+    <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 ${className}`} {...props}>
+      <div className="min-w-0">
+        {breadcrumb && (
+          <div className="text-xs font-medium text-[var(--color-text-muted)] mb-0.5">
+            {breadcrumb}
+          </div>
+        )}
+        <h2 className="text-[22px] leading-tight font-semibold tracking-tight text-[var(--color-text-primary)]">
+          {title}
+        </h2>
+        {description && (
+          <div className="text-[13px] text-[var(--color-text-secondary)] mt-0.5">
+            {description}
+          </div>
+        )}
       </div>
-      {action && <div className="ml-4 flex items-center gap-3">{action}</div>}
+      {action && <div className="flex items-center gap-2 flex-shrink-0">{action}</div>}
     </div>
   );
 }

@@ -94,7 +94,7 @@ export function VirtualList<T>({
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
-          next = Math.min(focusedIndex!, items.length - 1);
+          next = Math.min(focusedIndex! + 1, items.length - 1);
           break;
         case 'ArrowUp':
           e.preventDefault();

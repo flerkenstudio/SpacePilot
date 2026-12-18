@@ -230,7 +230,6 @@ async fn find_crash_dumps(db: &Database, scan_session_id: i64) -> Result<Vec<Rec
         AND (
             extension IN ('dmp', 'mdmp', 'hdmp')
             OR name LIKE '%.dmp'
-            OR name LIKE '%crash%'
             OR parent_path LIKE '%\\Minidump\\%'
             OR parent_path LIKE '%\\CrashDumps\\%'
             OR parent_path LIKE '%\\CrashReports\\%'
@@ -292,7 +291,6 @@ async fn find_old_logs(db: &Database, scan_session_id: i64) -> Result<Vec<Recomm
         AND (
             extension IN ('log', 'logs')
             OR name LIKE '%.log'
-            OR name LIKE '%log%'
             OR parent_path LIKE '%\\Logs\\%'
             OR parent_path LIKE '%\\logs\\%'
             OR parent_path LIKE '%\\LogFiles\\%'
@@ -351,8 +349,9 @@ async fn find_installer_files(db: &Database, scan_session_id: i64) -> Result<Vec
         FROM file_records
         WHERE scan_session_id = ? 
         AND is_directory = 0
+        AND extension IN ('msi', 'exe', 'msp', 'msix')
         AND (
-            extension IN ('msi', 'exe', 'msp')
+            extension IN ('msi', 'msp', 'msix')
             OR name LIKE '%setup%.exe'
             OR name LIKE '%install%.exe'
             OR name LIKE '%update%.exe'

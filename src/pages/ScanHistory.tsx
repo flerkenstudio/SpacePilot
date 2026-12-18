@@ -1,25 +1,29 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  HardDrive, 
-  Trash2, 
+import {
+  HardDrive,
+  Trash2,
   Eye,
   ChevronDown,
+  ChevronRight,
   Download,
   AlertTriangle,
-  CheckCircle,
+  CheckCircle2,
+  RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Card, CardHeader, CardContent } from '@/components/ui/Card';
+import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { historyApi, cleanerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { ScanSession, CleanupOperation, QuarantineRecord } from '@/types';
-import './ScanHistory.css';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
+import { formatBytes, formatDateTime, formatDurationSeconds } from '@/utils/format';
 
 export default function ScanHistory() {
   const { setCurrentSession } = useStore();
@@ -30,14 +34,18 @@ export default function ScanHistory() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
-  const [restoreMessage, setRestoreMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<QuarantineRecord | null>(null);
+  const [restoreMessage, setRestoreMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [activeTab, setActiveTab] = useState<'scans' | 'cleanups' | 'quarantine'>('scans');
   const [expandedScan, setExpandedScan] = useState<number | null>(null);
-  
+
   useEffect(() => {
-    loadHistory();
+    void loadHistory();
   }, []);
-  
+
   const loadHistory = async () => {
     setLoading(true);
     setError(null);
@@ -47,329 +55,413 @@ export default function ScanHistory() {
         historyApi.getCleanupHistory(50),
         historyApi.getQuarantineRecords(50),
       ]);
-      setScanHistory(scans);
-      setCleanupHistory(cleanups);
-      setQuarantineRecords(quarantine);
+      setScanHistory(Array.isArray(scans) ? scans : []);
+      setCleanupHistory(Array.isArray(cleanups) ? cleanups : []);
+      setQuarantineRecords(Array.isArray(quarantine) ? quarantine : []);
     } catch (err) {
       setError(`Failed to load history: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
   };
-  
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-  
-  const formatDate = (timestamp: number): string => {
-    return new Date(timestamp * 1000).toLocaleString();
-  };
-  
+
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'completed': return <StatusBadge variant="green">{status}</StatusBadge>;
-      case 'running': return <StatusBadge variant="blue">{status}</StatusBadge>;
-      case 'cancelled': return <StatusBadge variant="yellow">{status}</StatusBadge>;
-      case 'failed': return <StatusBadge variant="red">{status}</StatusBadge>;
-      default: return <StatusBadge variant="gray">{status}</StatusBadge>;
+      case 'completed':
+        return (
+          <StatusBadge variant="green" size="sm">
+            {status}
+          </StatusBadge>
+        );
+      case 'running':
+        return (
+          <StatusBadge variant="blue" size="sm">
+            {status}
+          </StatusBadge>
+        );
+      case 'cancelled':
+      case 'partial':
+        return (
+          <StatusBadge variant="yellow" size="sm">
+            {status}
+          </StatusBadge>
+        );
+      case 'failed':
+        return (
+          <StatusBadge variant="red" size="sm">
+            {status}
+          </StatusBadge>
+        );
+      default:
+        return (
+          <StatusBadge variant="gray" size="sm">
+            {status}
+          </StatusBadge>
+        );
     }
   };
-  
-  const handleViewScan = async (session: ScanSession) => {
+
+  const handleViewScan = (session: ScanSession) => {
     setCurrentSession(session);
     if (session.drive_letters.length > 0) {
       navigate(`/drives?drive=${session.drive_letters[0]}`);
+    } else {
+      navigate('/drives');
     }
   };
-  
-  const handleRestore = async (record: QuarantineRecord) => {
-    if (!record.id) return;
-    
-    if (!window.confirm(`Restore "${record.name}" to its original location?\n\n${record.original_path}`)) {
-      return;
-    }
-    
-    setRestoringId(record.id);
+
+  const confirmRestore = async () => {
+    if (!restoreTarget?.id) return;
+    const record = restoreTarget;
+    setRestoreTarget(null);
+    setRestoringId(record.id!);
     setRestoreMessage(null);
-    
+
     try {
-      await cleanerApi.restoreFromQuarantine(record.id);
+      await cleanerApi.restoreFromQuarantine(record.id!);
       setRestoreMessage({ type: 'success', text: `Restored "${record.name}" successfully` });
       await loadHistory();
-    } catch (error) {
-      setRestoreMessage({ type: 'error', text: `Failed to restore "${record.name}": ${error}` });
-      console.error('Failed to restore:', error);
+    } catch (err) {
+      setRestoreMessage({
+        type: 'error',
+        text: `Failed to restore "${record.name}": ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setRestoringId(null);
     }
   };
-  
+
   return (
-    <div className="scan-history">
+    <div className="space-y-4">
       <PageHeader
         title="Scan History"
-        description="View past scans, cleanup operations, and quarantined files"
+        breadcrumb="History / SQLite Records"
+        description="Persisted scan sessions, cleanup operations, and quarantine audit log"
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadHistory()}
+            disabled={loading}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+          >
+            Refresh
+          </Button>
+        }
       />
-      
+
       {error && (
-        <div role="alert" className="mb-6 p-4 rounded-lg bg-error-bg border border-error-bg/20 text-error-text flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-error-600 dark:text-error-400" />
-            <span className="text-sm">{error}</span>
+        <div role="alert" className="sp-alert sp-alert-error justify-between">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{error}</span>
           </div>
-          <Button variant="ghost" size="sm" onClick={loadHistory}>Retry</Button>
+          <Button variant="ghost" size="sm" onClick={() => void loadHistory()}>
+            Retry
+          </Button>
         </div>
       )}
-      
-      <div className="flex gap-2 mb-6 border-b border-surface-200 dark:border-surface-700">
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-[var(--color-border)] pb-1">
         {[
           { id: 'scans', label: 'Scans', icon: HardDrive, count: scanHistory.length },
           { id: 'cleanups', label: 'Cleanups', icon: Trash2, count: cleanupHistory.length },
           { id: 'quarantine', label: 'Quarantine', icon: Download, count: quarantineRecords.length },
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            className={`tab-btn px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === tab.id 
-                ? 'border-primary-600 text-primary-600' 
-                : 'border-transparent text-surface-500 hover:text-surface-700 dark:hover:text-surface-300'
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-            <Badge variant="gray" className="text-xs">{tab.count}</Badge>
-          </button>
-        ))}
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as 'scans' | 'cleanups' | 'quarantine')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium rounded-md transition-colors ${
+                active
+                  ? 'bg-[var(--color-primary-subtle)] text-[var(--color-primary)]'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {tab.label}
+              <Badge variant="gray" size="sm">
+                {tab.count}
+              </Badge>
+            </button>
+          );
+        })}
       </div>
-      
+
       {activeTab === 'scans' && (
-        <div className="space-y-4">
+        <Card padding="none">
           {loading ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <LoadingState message="Loading scan history..." />
-              </CardContent>
-            </Card>
+            <LoadingState message="Loading scan history…" />
           ) : scanHistory.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <EmptyState
-                  title="No scan history"
-                  description="Start a scan from the Dashboard to see history here"
-                  action={<Button onClick={() => navigate('/')} icon={<HardDrive className="w-4 h-4" />}>Go to Dashboard</Button>}
-                />
-              </CardContent>
-            </Card>
+            <EmptyState
+              title="No scan history"
+              description="Start a scan from the Dashboard to record scan sessions here."
+              icon={<HardDrive className="sp-empty-icon" />}
+              action={
+                <Button size="sm" onClick={() => navigate('/')} icon={<HardDrive className="w-3.5 h-3.5" />}>
+                  Go to Dashboard
+                </Button>
+              }
+            />
           ) : (
-            scanHistory.map(session => {
-              const isExpanded = expandedScan === session.id;
-              return (
-                <Card key={session.id} className="scan-entry">
-                  <CardHeader className="p-4">
-                    <div className="flex items-center justify-between gap-4">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedScan(isExpanded ? null : session.id!)}
-                        aria-expanded={isExpanded}
-                        className="flex items-center gap-4 flex-1 min-w-0 text-left"
-                      >
-                        <ChevronDown className={`w-5 h-5 text-surface-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                        <HardDrive className="w-6 h-6 text-primary-600 dark:text-primary-400" />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-3 flex-wrap">
-                            <span className="font-medium text-surface-900 dark:text-surface-100 truncate">
-                              Scan {session.drive_letters.join(', ')}:
-                            </span>
-                            <span className="text-sm text-surface-500 dark:text-surface-400">
-                              {session.total_files.toLocaleString()} files • {formatBytes(session.total_size)}
-                            </span>
-                            {getStatusBadge(session.status)}
-                          </div>
-                          <div className="text-sm text-surface-500 dark:text-surface-400 mt-1">
-                            Started: {formatDate(session.started_at)}
-                            {session.completed_at && ` • Completed: ${formatDate(session.completed_at)}`}
-                            {session.error_count > 0 && ` • ${session.error_count} errors`}
-                          </div>
-                        </div>
-                      </button>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <Button variant="ghost" size="sm" onClick={() => handleViewScan(session)} icon={<Eye className="w-4 h-4" />}>
-                          View
-                        </Button>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  
-                  {isExpanded && (
-                    <CardContent className="p-0 pt-4">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 border-t border-surface-200 dark:border-surface-700">
-                        <div>
-                          <h4 className="font-medium text-sm text-surface-500 dark:text-surface-400 mb-2">Details</h4>
-                          <dl className="space-y-1 text-sm">
-                            <div className="flex justify-between">
-                              <dt className="text-surface-500 dark:text-surface-400">Total Files</dt>
-                              <dd className="font-mono">{session.total_files.toLocaleString()}</dd>
+            <div className="overflow-x-auto">
+              <table className="sp-table">
+                <thead>
+                  <tr>
+                    <th className="w-9" />
+                    <th>Scan Date</th>
+                    <th>Drives</th>
+                    <th>Mode</th>
+                    <th>Duration</th>
+                    <th>Size Scanned</th>
+                    <th>Files</th>
+                    <th>Status</th>
+                    <th className="text-right">Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scanHistory.map((session) => {
+                    const isExpanded = expandedScan === session.id;
+                    const durationText = session.completed_at
+                      ? formatDurationSeconds(session.completed_at - session.started_at)
+                      : 'In progress';
+                    return (
+                      <Fragment key={session.id}>
+                        <tr>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedScan(isExpanded ? null : session.id!)}
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? 'Collapse scan details' : 'Expand scan details'}
+                              className="p-1 rounded hover:bg-[var(--color-surface-hover)]"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4" />
+                              )}
+                            </button>
+                          </td>
+                          <td className="text-xs whitespace-nowrap">
+                            {formatDateTime(session.started_at)}
+                          </td>
+                          <td>
+                            <div className="flex flex-wrap gap-1">
+                              {session.drive_letters.map((letter) => (
+                                <Badge key={letter} variant="blue" size="sm">
+                                  {letter}:
+                                </Badge>
+                              ))}
                             </div>
-                            <div className="flex justify-between">
-                              <dt className="text-surface-500 dark:text-surface-400">Total Directories</dt>
-                              <dd className="font-mono">{session.total_directories.toLocaleString()}</dd>
-                            </div>
-                            <div className="flex justify-between">
-                              <dt className="text-surface-500 dark:text-surface-400">Total Size</dt>
-                              <dd className="font-mono">{formatBytes(session.total_size)}</dd>
-                            </div>
-                            <div className="flex justify-between">
-                              <dt className="text-surface-500 dark:text-surface-400">Errors</dt>
-                              <dd className="font-mono text-error-600 dark:text-error-400">{session.error_count}</dd>
-                            </div>
-                            <div className="flex justify-between">
-                              <dt className="text-surface-500 dark:text-surface-400">Duration</dt>
-                              <dd className="font-mono">
-                                {session.completed_at 
-                                  ? Math.round((session.completed_at - session.started_at) / 60) + ' min'
-                                  : 'In progress'}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                        <div>
-                          <h4 className="font-medium text-sm text-surface-500 dark:text-surface-400 mb-2">Drives</h4>
-                          <div className="flex flex-wrap gap-2">
-                            {session.drive_letters.map(letter => (
-                              <Badge key={letter} variant="blue" className="text-xs">{letter}:</Badge>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    </CardContent>
-                  )}
-                </Card>
-              );
-            })
+                          </td>
+                          <td className="text-xs capitalize text-[var(--color-text-secondary)]">
+                            {session.scan_type || 'full'}
+                          </td>
+                          <td className="font-mono text-xs whitespace-nowrap">{durationText}</td>
+                          <td className="font-mono text-xs font-medium whitespace-nowrap">
+                            {formatBytes(session.total_size)}
+                          </td>
+                          <td className="font-mono text-xs whitespace-nowrap">
+                            {session.total_files.toLocaleString()}
+                          </td>
+                          <td>{getStatusBadge(session.status)}</td>
+                          <td className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleViewScan(session)}
+                              icon={<Eye className="w-3.5 h-3.5" />}
+                            >
+                              Analyze
+                            </Button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-[var(--color-surface-subtle)]">
+                            <td colSpan={9} className="px-6 py-3">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                                <div>
+                                  <span className="text-[var(--color-text-muted)] block">Directories</span>
+                                  <span className="font-mono font-medium">
+                                    {session.total_directories.toLocaleString()}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--color-text-muted)] block">Access Errors</span>
+                                  <span className="font-mono font-medium">
+                                    {session.error_count}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--color-text-muted)] block">Started</span>
+                                  <span className="font-mono">{formatDateTime(session.started_at)}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--color-text-muted)] block">Completed</span>
+                                  <span className="font-mono">
+                                    {session.completed_at ? formatDateTime(session.completed_at) : '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
-        </div>
+        </Card>
       )}
-      
+
       {activeTab === 'cleanups' && (
-        <div className="space-y-4">
+        <Card padding="none">
           {loading ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <LoadingState message="Loading cleanup history..." />
-              </CardContent>
-            </Card>
+            <LoadingState message="Loading cleanup history…" />
           ) : cleanupHistory.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <EmptyState
-                  title="No cleanup history"
-                  description="Cleanup operations will appear here"
-                />
-              </CardContent>
-            </Card>
+            <EmptyState
+              title="No cleanup history"
+              description="Cleanup operations performed in Smart Cleanup or Duplicate Finder will appear here."
+              icon={<Trash2 className="sp-empty-icon" />}
+            />
           ) : (
-            cleanupHistory.map(operation => (
-              <Card key={operation.id} className="cleanup-entry">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4 flex-wrap">
-                      <Trash2 className="w-6 h-6 text-error-600 dark:text-error-400" />
-                      <div>
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="font-medium">Cleanup Operation</span>
-                          {getStatusBadge(operation.status)}
-                          <Badge variant="blue" className="text-xs">{operation.method}</Badge>
-                        </div>
-                        <div className="text-sm text-surface-500 dark:text-surface-400 mt-1">
-                          {operation.succeeded_count} succeeded, {operation.failed_count} failed • {formatBytes(operation.total_size)} total
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-sm text-surface-500 dark:text-surface-400">
-                        {formatDate(operation.started_at)}
-                      </div>
-                      <div className="font-mono text-sm text-primary-600 dark:text-primary-400">
-                        {formatBytes(operation.total_size)} processed
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
+            <div className="overflow-x-auto">
+              <table className="sp-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Method</th>
+                    <th>Selected</th>
+                    <th>Succeeded</th>
+                    <th>Failed</th>
+                    <th>Total Size</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cleanupHistory.map((op) => (
+                    <tr key={op.id}>
+                      <td className="text-xs whitespace-nowrap">{formatDateTime(op.started_at)}</td>
+                      <td>
+                        <Badge variant="blue" size="sm">
+                          {op.method.replace('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td className="font-mono text-xs">{op.total_selected}</td>
+                      <td className="font-mono text-xs text-[var(--color-success)]">
+                        {op.succeeded_count}
+                      </td>
+                      <td className="font-mono text-xs text-[var(--color-error)]">
+                        {op.failed_count}
+                      </td>
+                      <td className="font-mono text-xs font-medium">{formatBytes(op.total_size)}</td>
+                      <td>{getStatusBadge(op.status)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </div>
+        </Card>
       )}
-      
+
       {activeTab === 'quarantine' && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {restoreMessage && (
-            <Card className={restoreMessage.type === 'success' ? 'border-success-bg dark:border-success-bg/30' : 'border-error-bg dark:border-error-bg/30'}>
-              <CardContent className="flex items-start gap-3 p-4">
-                <div className={`w-5 h-5 mt-0.5 ${restoreMessage.type === 'success' ? 'text-success-600 dark:text-success-400' : 'text-error-600 dark:text-error-400'}`}>
-                  {restoreMessage.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
-                </div>
-                <span className={`text-sm ${restoreMessage.type === 'success' ? 'text-success-800 dark:text-success-400' : 'text-error-800 dark:text-error-400'}`}>
-                  {restoreMessage.text}
-                </span>
-              </CardContent>
-            </Card>
+            <div
+              role="status"
+              className={`sp-alert ${
+                restoreMessage.type === 'success' ? 'sp-alert-success' : 'sp-alert-error'
+              }`}
+            >
+              {restoreMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              )}
+              <span>{restoreMessage.text}</span>
+            </div>
           )}
-          {loading ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <LoadingState message="Loading quarantine records..." />
-              </CardContent>
-            </Card>
-          ) : quarantineRecords.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <EmptyState
-                  title="Quarantine is empty"
-                  description="Files moved to quarantine will appear here"
-                  icon={<Download className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
-                />
-              </CardContent>
-            </Card>
-          ) : (
-            quarantineRecords.map(record => (
-              <Card key={record.id} className="quarantine-entry">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4 flex-1 min-w-0">
-                      <Download className="w-6 h-6 text-warning-600 dark:text-warning-400" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="font-mono text-sm truncate">{record.name}</span>
-                          <Badge variant="gray" className="text-xs">{formatBytes(record.size)}</Badge>
-                        </div>
-                        <div className="text-sm text-surface-500 dark:text-surface-400 mt-1 truncate" title={record.original_path}>
-                          Original: {record.original_path}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="text-right hidden sm:block">
-                        <div className="text-sm text-surface-500 dark:text-surface-400">
-                          {formatDate(record.deleted_at)}
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="sm" onClick={() => handleRestore(record)} icon={<Eye className="w-4 h-4" />} disabled={restoringId === record.id}>
-                        {restoringId === record.id ? 'Restoring...' : 'Restore'}
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          )}
+
+          <Card padding="none">
+            {loading ? (
+              <LoadingState message="Loading quarantine records…" />
+            ) : quarantineRecords.length === 0 ? (
+              <EmptyState
+                title="Quarantine is empty"
+                description="Files moved to quarantine will appear here for safe restoration."
+                icon={<Download className="sp-empty-icon" />}
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="sp-table">
+                  <thead>
+                    <tr>
+                      <th>File</th>
+                      <th>Size</th>
+                      <th>Deleted At</th>
+                      <th>Original Path</th>
+                      <th className="text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {quarantineRecords.map((record) => (
+                      <tr key={record.id}>
+                        <td className="font-mono text-xs font-medium">{record.name}</td>
+                        <td className="font-mono text-xs">{formatBytes(record.size)}</td>
+                        <td className="text-xs text-[var(--color-text-secondary)]">
+                          {formatDateTime(record.deleted_at)}
+                        </td>
+                        <td
+                          className="font-mono text-xs text-[var(--color-text-muted)] truncate max-w-[280px]"
+                          title={record.original_path}
+                        >
+                          {record.original_path}
+                        </td>
+                        <td className="text-right">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setRestoreTarget(record)}
+                            disabled={restoringId === record.id}
+                            icon={<RotateCcw className="w-3.5 h-3.5" />}
+                          >
+                            {restoringId === record.id ? 'Restoring…' : 'Restore'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        open={Boolean(restoreTarget)}
+        title="Restore Quarantined File"
+        description={
+          restoreTarget ? (
+            <>
+              Restore <span className="font-mono font-medium">{restoreTarget.name}</span> to{' '}
+              <span className="font-mono text-xs break-all">{restoreTarget.original_path}</span>?
+            </>
+          ) : undefined
+        }
+        onConfirm={() => void confirmRestore()}
+        onCancel={() => setRestoreTarget(null)}
+        confirmLabel="Restore"
+        variant="primary"
+      />
     </div>
   );
 }

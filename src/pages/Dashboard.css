@@ -1,25 +1,3 @@
-.dashboard {
-  animation: fadeIn 0.3s ease-out;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .dashboard table {
   border-collapse: collapse;
-}
-
-.dashboard th,
-.dashboard td {
-  white-space: nowrap;
-}
-
-.dashboard tr:last-child {
-  border-bottom: none;
-}
-
-.dashboard .progress-container {
-  min-width: 200px;
 }

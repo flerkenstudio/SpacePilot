@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
 import {
   File,
   FolderOpen,
@@ -9,10 +9,14 @@ import {
   ChevronUp,
   RefreshCw,
   AlertTriangle,
+  Eye,
+  HardDrive,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
+import { Card, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { MetricCard } from '@/components/ui/MetricCard';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { VirtualList } from '@/components/ui/VirtualList';
 import { analyzerApi } from '@/services/api';
@@ -20,14 +24,14 @@ import { useStore } from '@/store';
 import type { LargeFile } from '@/types';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { LoadingState } from '@/components/ui/LoadingState';
+import { formatBytes, formatBytesParts, formatDateTime } from '@/utils/format';
+
+const LARGE_ROW_GRID =
+  'grid grid-cols-[44px_minmax(170px,1.4fr)_96px_116px_145px_minmax(180px,1.5fr)_76px] items-center gap-2';
 
 export default function LargeFiles() {
   const navigate = useNavigate();
-  const {
-    current_session,
-    large_files,
-    setLargeFiles,
-  } = useStore();
+  const { current_session, large_files, setLargeFiles } = useStore();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,19 +43,19 @@ export default function LargeFiles() {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
 
   useEffect(() => {
-    if (current_session && large_files.length === 0) {
-      loadLargeFiles(threshold);
+    if (current_session?.id && large_files.length === 0) {
+      void loadLargeFiles(threshold);
     }
-  }, [current_session]);
+  }, [current_session?.id]);
 
   const loadLargeFiles = async (sizeThreshold = threshold) => {
-    if (!current_session) return;
+    if (!current_session?.id) return;
 
     setLoading(true);
     setError(null);
     try {
-      const files = await analyzerApi.getLargeFiles(current_session.id!, sizeThreshold, 500);
-      setLargeFiles(files);
+      const files = await analyzerApi.getLargeFiles(current_session.id, sizeThreshold, 500);
+      setLargeFiles(Array.isArray(files) ? files : []);
     } catch (err) {
       setError(`Failed to load large files: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -64,6 +68,14 @@ export default function LargeFiles() {
       await revealItemInDir(path);
     } catch (err) {
       setError(`Failed to open folder: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleOpenFile = async (path: string) => {
+    try {
+      await openPath(path);
+    } catch (err) {
+      setError(`Failed to open file: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -120,123 +132,155 @@ export default function LargeFiles() {
     return Array.from(cats).sort();
   }, [large_files]);
 
-  const totalSize = large_files.reduce((sum, f) => sum + f.size, 0);
+  const totalSize = filteredFiles.reduce((sum, f) => sum + f.size, 0);
+  const totalParts = formatBytesParts(totalSize);
+  const selectedFile = useMemo(
+    () => filteredFiles.find((f) => f.path === selectedFilePath) ?? null,
+    [filteredFiles, selectedFilePath]
+  );
 
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-
-  const getCategoryColor = (category: string) => {
-    const colors: Record<string, string> = {
+  const getCategoryVariant = (
+    category: string
+  ): 'blue' | 'purple' | 'green' | 'yellow' | 'red' | 'gray' => {
+    const colors: Record<string, 'blue' | 'purple' | 'green' | 'yellow' | 'red' | 'gray'> = {
       images: 'blue',
       videos: 'purple',
       audio: 'green',
       documents: 'yellow',
-      archives: 'orange',
+      archives: 'gray',
       applications: 'red',
-      development: 'indigo',
+      development: 'blue',
       temporary: 'gray',
-      system: 'pink',
+      system: 'purple',
       other: 'gray',
     };
     return colors[category] || 'gray';
   };
 
-  const ROW_HEIGHT = 56;
-  const LIST_HEIGHT = 500;
+  const ROW_HEIGHT = 42;
+  const LIST_HEIGHT = 420;
 
   if (!current_session) {
     return (
-      <div className="flex flex-col items-center justify-center h-full p-8 text-center">
-        <File className="w-16 h-16 text-surface-300 dark:text-surface-600 mb-4" />
-        <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">
-          No Active Scan
-        </h2>
-        <p className="text-surface-500 dark:text-surface-400 mb-6">
-          Complete a drive scan to see large files
-        </p>
-        <Button onClick={() => navigate('/')} icon={<RefreshCw className="w-4 h-4" />}>
-          Back to Dashboard
-        </Button>
-      </div>
+      <Card>
+        <EmptyState
+          title="No Active Scan"
+          description="Complete a drive scan from the Dashboard to inspect large files."
+          icon={<File className="sp-empty-icon" />}
+          action={
+            <Button size="sm" onClick={() => navigate('/')} icon={<RefreshCw className="w-3.5 h-3.5" />}>
+              Back to Dashboard
+            </Button>
+          }
+        />
+      </Card>
     );
   }
 
   return (
-    <div className="large-files space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Large Files"
-        description={
-          <>
-            {large_files.length} files larger than {formatBytes(threshold)} • {formatBytes(
-              totalSize
-            )} total
-          </>
-        }
+        breadcrumb="Analysis / Space Consumers"
+        description={`${filteredFiles.length} of ${large_files.length} files larger than ${formatBytes(threshold)} • ${formatBytes(totalSize)} total`}
         action={
-          <Button variant="ghost" size="sm" onClick={() => loadLargeFiles(threshold)} icon={<RefreshCw className="w-4 h-4" />}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadLargeFiles(threshold)}
+            disabled={loading}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+          >
             Refresh
           </Button>
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <label htmlFor="large-files-threshold" className="sp-label">
-                Threshold:
-              </label>
-              <select
-                id="large-files-threshold"
-                value={threshold}
-                onChange={(e) => {
-                  const nextThreshold = Number(e.target.value);
-                  setThreshold(nextThreshold);
-                  void loadLargeFiles(nextThreshold);
-                }}
-                className="sp-select"
-              >
-                <option value={100 * 1024 * 1024}>100 MB</option>
-                <option value={500 * 1024 * 1024}>500 MB</option>
-                <option value={1024 * 1024 * 1024}>1 GB</option>
-                <option value={5 * 1024 * 1024 * 1024}>5 GB</option>
-              </select>
-            </div>
-            <Button onClick={() => loadLargeFiles(threshold)} disabled={loading} icon={<RefreshCw className="w-4 h-4" />}>
-              Refresh
-            </Button>
-          </div>
-        </div>
+      {/* Metric Summary */}
+      <div className="sp-grid-4">
+        <MetricCard
+          label="Discovered Files"
+          value={large_files.length}
+          subtext={`Threshold ≥ ${formatBytes(threshold)}`}
+          icon={<File className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Total Discovered Size"
+          value={totalParts.value}
+          unit={totalParts.unit}
+          subtext={`${filteredFiles.length} matching filters`}
+          icon={<HardDrive className="w-4 h-4" />}
+          variant="primary"
+        />
+        <MetricCard
+          label="Largest File"
+          value={filteredFiles[0] ? formatBytes(filteredFiles[0].size) : '0 B'}
+          subtext={filteredFiles[0]?.name || '—'}
+          icon={<AlertTriangle className="w-4 h-4" />}
+          variant="warning"
+        />
+        <MetricCard
+          label="Categories"
+          value={categories.length}
+          subtext="File classifications"
+          icon={<FolderOpen className="w-4 h-4" />}
+        />
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[250px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+      {/* Filters & Sorting Toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="large-files-threshold"
+            className="text-xs font-medium text-[var(--color-text-secondary)] whitespace-nowrap"
+          >
+            Threshold:
+          </label>
+          <select
+            id="large-files-threshold"
+            value={threshold}
+            onChange={(e) => {
+              const nextThreshold = Number(e.target.value);
+              setThreshold(nextThreshold);
+              void loadLargeFiles(nextThreshold);
+            }}
+            className="sp-select w-28 h-8 text-xs"
+          >
+            <option value={100 * 1024 * 1024}>100 MB</option>
+            <option value={500 * 1024 * 1024}>500 MB</option>
+            <option value={1024 * 1024 * 1024}>1 GB</option>
+            <option value={5 * 1024 * 1024 * 1024}>5 GB</option>
+          </select>
+        </div>
+
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search files…"
+            placeholder="Search by file name, extension, or path…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="sp-select w-full pl-10"
+            className="sp-input h-8 text-xs pl-8"
           />
         </div>
 
-        <Select
-          value={filterType}
-          onChange={(e) => setFilterType(e.target.value)}
-          options={[
-            { value: 'all', label: 'All Types' },
-            ...categories.map((c) => ({ value: c, label: c })),
-          ]}
-          className="w-48"
-        />
+        <div className="w-40">
+          <Select
+            aria-label="Filter by category"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            options={[
+              { value: 'all', label: 'All Types' },
+              ...categories.map((c) => ({
+                value: c,
+                label: c.charAt(0).toUpperCase() + c.slice(1),
+              })),
+            ]}
+            className="h-8 text-xs"
+          />
+        </div>
 
-        <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 rounded-lg p-1">
+        <div className="flex gap-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-md p-0.5">
           {[
             { field: 'size', label: 'Size' },
             { field: 'name', label: 'Name' },
@@ -245,27 +289,33 @@ export default function LargeFiles() {
           ].map(({ field, label }) => (
             <button
               key={field}
-              onClick={() => handleSort(field as any)}
-              className={`px-3 py-1.5 text-sm rounded-md transition-colors flex items-center gap-1 ${
+              type="button"
+              onClick={() => handleSort(field as 'size' | 'name' | 'modified' | 'type')}
+              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors flex items-center gap-1 ${
                 sortBy === field
-                  ? 'bg-primary-600 text-white'
-                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700'
+                  ? 'bg-[var(--color-primary)] text-white'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'
               }`}
             >
               {label}
-              {sortBy === field && (
-                sortDir === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />
-              )}
+              {sortBy === field &&
+                (sortDir === 'asc' ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                ))}
             </button>
           ))}
         </div>
       </div>
 
       {error && (
-        <div className="sp-alert sp-alert-error mt-4">
-          <AlertTriangle className="w-5 h-5" />
-          <span>{error}</span>
-          <Button variant="ghost" size="sm" onClick={() => loadLargeFiles(threshold)}>
+        <div className="sp-alert sp-alert-error justify-between" role="alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => void loadLargeFiles(threshold)}>
             Retry
           </Button>
         </div>
@@ -273,119 +323,195 @@ export default function LargeFiles() {
 
       {loading ? (
         <Card>
-          <CardContent className="py-12 text-center">
-            <LoadingState message="Loading large files…" />
-          </CardContent>
+          <LoadingState message="Loading large files…" />
         </Card>
       ) : filteredFiles.length === 0 ? (
         <Card>
-          <CardContent className="py-12 text-center">
-            <File className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-2">
-              No large files found
-            </h3>
-            <p className="text-surface-500 dark:text-surface-400">
-              Try lowering the size threshold or adjusting filters
-            </p>
-          </CardContent>
+          <EmptyState
+            title="No large files found"
+            description="Try lowering the size threshold or adjusting your search filters."
+            icon={<File className="sp-empty-icon" />}
+          />
         </Card>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>Results</CardTitle>
-            <CardDescription>{filteredFiles.length} of {large_files.length} files</CardDescription>
-          </CardHeader>
-          <CardContent className="p-0 sp-card-content">
-            <div className="flex border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50 text-surface-500 dark:text-surface-400 text-xs font-medium uppercase tracking-wider">
-              <div className="w-10 px-3 py-2 text-center">#</div>
-              <div className="flex-1 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('name')}>
-                File
-                {sortBy === 'name' ? (
-                  sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />
-                ) : null}
-              </div>
-              <div className="w-32 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('size')}>
-                Size
-                {sortBy === 'size' ? (
-                  sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />
-                ) : null}
-              </div>
-              <div className="w-24 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('type')}>
-                Type
-                {sortBy === 'type' ? (
-                  sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />
-                ) : null}
-              </div>
-              <div className="w-24 px-3 py-2 cursor-pointer hover:text-surface-700 dark:hover:text-surface-300" onClick={() => handleSort('modified')}>
-                Modified
-                {sortBy === 'modified' ? (
-                  sortDir === 'asc' ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />
-                ) : null}
-              </div>
-              <div className="w-48 px-3 py-2">Location</div>
-              <div className="w-24 px-3 py-2">Actions</div>
+        <Card padding="none">
+          <div className="sp-card-header flex items-center justify-between">
+            <div>
+              <CardTitle>Results</CardTitle>
+              <CardDescription>
+                {filteredFiles.length} of {large_files.length} files • Click a row to inspect details
+              </CardDescription>
             </div>
+          </div>
 
-            <VirtualList
-              items={filteredFiles}
-              itemHeight={ROW_HEIGHT}
-              containerHeight={LIST_HEIGHT}
-              overscan={5}
-              getItemKey={(file: LargeFile) => file.path}
-              selectedKey={selectedFilePath}
-              onSelect={(key: string) => setSelectedFilePath(key)}
-              ariaLabel="Large files list"
-              renderItem={(file: LargeFile, index: number, isSelected: boolean) => (
-                <div
-                  className={`flex items-center gap-2 border-b border-surface-100 dark:border-surface-800 ${isSelected ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-surface-50 dark:hover:bg-surface-800/50'} transition-colors`}
-                  style={{ height: ROW_HEIGHT }}
-                >
-                  <div className="w-10 px-3 py-2 text-center text-sm text-surface-500 dark:text-surface-400">
-                    {index + 1}
-                  </div>
-                  <div className="flex-1 px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <File className="w-4 h-4 text-surface-400" />
-                      <span className="font-mono text-sm truncate max-w-[300px]">
-                        {file.name}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-32 px-3 py-2 font-mono text-sm font-medium text-surface-900 dark:text-surface-100">
-                    {formatBytes(file.size)}
-                  </div>
-                  <div className="w-24 px-3 py-2">
-                    <Badge variant={getCategoryColor(file.category) as any} className="text-xs">
-                      {file.category}
-                    </Badge>
-                    <span className="ml-1 font-mono text-xs text-surface-500 dark:text-surface-400">
-                      .{file.extension}
-                    </span>
-                  </div>
-                  <div className="w-24 px-3 py-2 text-sm text-surface-500 dark:text-surface-400">
-                    {new Date(file.modified_at * 1000).toLocaleString()}
-                  </div>
-                  <div className="w-48 px-3 py-2 text-sm text-surface-500 dark:text-surface-400 font-mono truncate max-w-[300px]" title={file.parent_path}>
-                    {file.parent_path}
-                  </div>
-                  <div className="w-24 px-3 py-2">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleOpenFolder(file.path);
-                        }}
-                        icon={<FolderOpen className="w-4 h-4" />}
-                        aria-label="Open containing folder"
-                      />
-                    </div>
-                  </div>
+          <div
+            className={`${LARGE_ROW_GRID} px-3 pr-[18px] py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs font-semibold text-[var(--color-text-secondary)]`}
+          >
+            <div className="text-center">#</div>
+            <button
+              type="button"
+              className="text-left flex items-center gap-1 hover:text-[var(--color-text-primary)]"
+              onClick={() => handleSort('name')}
+            >
+              File
+              {sortBy === 'name' &&
+                (sortDir === 'asc' ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                ))}
+            </button>
+            <button
+              type="button"
+              className="text-left flex items-center gap-1 hover:text-[var(--color-text-primary)]"
+              onClick={() => handleSort('size')}
+            >
+              Size
+              {sortBy === 'size' &&
+                (sortDir === 'asc' ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                ))}
+            </button>
+            <button
+              type="button"
+              className="text-left flex items-center gap-1 hover:text-[var(--color-text-primary)]"
+              onClick={() => handleSort('type')}
+            >
+              Type
+              {sortBy === 'type' &&
+                (sortDir === 'asc' ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                ))}
+            </button>
+            <button
+              type="button"
+              className="text-left flex items-center gap-1 hover:text-[var(--color-text-primary)]"
+              onClick={() => handleSort('modified')}
+            >
+              Modified
+              {sortBy === 'modified' &&
+                (sortDir === 'asc' ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                ))}
+            </button>
+            <div>Location</div>
+            <div className="text-right">Actions</div>
+          </div>
+
+          <VirtualList
+            items={filteredFiles}
+            itemHeight={ROW_HEIGHT}
+            containerHeight={LIST_HEIGHT}
+            overscan={6}
+            getItemKey={(file: LargeFile) => file.path}
+            selectedKey={selectedFilePath}
+            onSelect={(key: string) => setSelectedFilePath(key)}
+            className="border-0 rounded-none [scrollbar-gutter:stable]"
+            ariaLabel="Large files list"
+            renderItem={(file: LargeFile, index: number, isSelected: boolean) => (
+              <div
+                onClick={() => setSelectedFilePath(file.path)}
+                className={`${LARGE_ROW_GRID} px-3 h-full border-b border-[var(--color-border)] text-xs cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-[var(--color-primary-subtle)]'
+                    : 'hover:bg-[var(--color-surface-hover)]'
+                }`}
+              >
+                <div className="text-center font-mono text-[var(--color-text-muted)]">
+                  {index + 1}
                 </div>
-              )}
-            />
-          </CardContent>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <File className="w-3.5 h-3.5 text-[var(--color-text-muted)] flex-shrink-0" />
+                  <span className="font-mono truncate" title={file.name}>
+                    {file.name}
+                  </span>
+                </div>
+                <div className="font-mono font-semibold whitespace-nowrap">
+                  {formatBytes(file.size)}
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <Badge variant={getCategoryVariant(file.category)} size="sm">
+                    {file.category}
+                  </Badge>
+                </div>
+                <div className="text-[var(--color-text-secondary)] truncate">
+                  {formatDateTime(file.modified_at)}
+                </div>
+                <div
+                  className="font-mono text-[var(--color-text-muted)] truncate"
+                  title={file.parent_path}
+                >
+                  {file.parent_path}
+                </div>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleOpenFile(file.path);
+                    }}
+                    icon={<Eye className="w-3.5 h-3.5" />}
+                    aria-label="Preview file"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleOpenFolder(file.path);
+                    }}
+                    icon={<FolderOpen className="w-3.5 h-3.5" />}
+                    aria-label="Open containing folder"
+                  />
+                </div>
+              </div>
+            )}
+          />
+        </Card>
+      )}
+
+      {/* Selected File Details Strip */}
+      {selectedFile && (
+        <Card padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                <span>{selectedFile.name}</span>
+                <Badge variant={getCategoryVariant(selectedFile.category)} size="sm">
+                  {selectedFile.category}
+                </Badge>
+                <span className="font-mono text-[var(--color-text-muted)]">
+                  .{selectedFile.extension || '(none)'}
+                </span>
+              </div>
+              <div className="font-mono text-[var(--color-text-muted)] truncate">
+                {selectedFile.path}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <span className="font-mono font-semibold text-[var(--color-text-primary)]">
+                {formatBytes(selectedFile.size)}
+              </span>
+              <span className="text-[var(--color-text-secondary)]">
+                Modified {formatDateTime(selectedFile.modified_at)}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleOpenFolder(selectedFile.path)}
+                icon={<FolderOpen className="w-3.5 h-3.5" />}
+              >
+                Open Folder
+              </Button>
+            </div>
+          </div>
         </Card>
       )}
     </div>

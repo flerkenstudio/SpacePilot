@@ -1,25 +1,3 @@
-.large-files {
-  animation: fadeIn 0.3s ease-out;
-}
-
 .large-files table {
   border-collapse: collapse;
-}
-
-.large-files th,
-.large-files td {
-  white-space: nowrap;
-}
-
-.large-files tr:hover {
-  background-color: theme('colors.surface.50');
-}
-
-.dark .large-files tr:hover {
-  background-color: theme('colors.surface.800/50');
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
 }

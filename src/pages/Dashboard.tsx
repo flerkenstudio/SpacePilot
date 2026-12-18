@@ -4,11 +4,14 @@ import {
   HardDrive,
   Trash2,
   AlertTriangle,
-  CheckCircle,
+  CheckCircle2,
   RefreshCw,
   Play,
   ExternalLink,
   Copy,
+  Square,
+  Clock,
+  Database,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -21,6 +24,12 @@ import { MetricCard } from '@/components/ui/MetricCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import {
+  formatBytes,
+  formatBytesParts,
+  formatDateTime,
+  formatDurationSeconds,
+} from '@/utils/format';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -37,14 +46,23 @@ export default function Dashboard() {
     setIsScanning,
     setLastError,
     resetScanData,
+    settings,
   } = useStore();
 
   const [loading, setLoading] = useState(true);
+  const [scanType, setScanType] = useState<'full' | 'quick' | 'incremental'>('full');
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
-    loadDrives();
-    loadLastScan();
+    void loadDrives();
+    void loadLastScan();
   }, []);
+
+  useEffect(() => {
+    if (!is_scanning) return;
+    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [is_scanning]);
 
   const loadDrives = async () => {
     try {
@@ -55,12 +73,18 @@ export default function Dashboard() {
       }
       setDrives(drivesData);
 
-      const fixedDrives = drivesData
-        .filter((d) => d.drive_type === 'fixed' && d.is_accessible)
+      const eligibleDrives = drivesData
+        .filter(
+          (d) =>
+            d.is_accessible &&
+            (d.drive_type === 'fixed' ||
+              (settings.include_removable_drives && d.drive_type === 'removable') ||
+              (settings.include_network_drives && d.drive_type === 'network'))
+        )
         .map((d) => d.letter);
 
-      if (fixedDrives.length > 0) {
-        setSelectedDrives(fixedDrives);
+      if (eligibleDrives.length > 0 && selected_drives.length === 0) {
+        setSelectedDrives(eligibleDrives);
       }
     } catch (error) {
       setLastError(`Failed to load drives: ${error}`);
@@ -73,7 +97,7 @@ export default function Dashboard() {
     if (current_session) return;
     try {
       const history = await historyApi.getScanHistory(1);
-      if (history.length > 0) {
+      if (Array.isArray(history) && history.length > 0) {
         setCurrentSession(history[0]);
       }
     } catch {
@@ -108,10 +132,12 @@ export default function Dashboard() {
     try {
       resetScanData();
       setIsScanning(true);
-      const session = await scannerApi.startScan(driveLetters);
+      const session = await scannerApi.startScan(driveLetters, scanType);
       setCurrentSession(session);
-      setIsScanning(false);
-      navigate('/drives');
+      if (session.status !== 'running') {
+        setIsScanning(false);
+      }
+      navigate(`/drives?drive=${driveLetters[0]}`);
     } catch (error) {
       setLastError(`Scan failed: ${error}`);
       setIsScanning(false);
@@ -130,253 +156,420 @@ export default function Dashboard() {
   const usedSpace = drives.reduce((sum, d) => sum + d.used_space, 0);
   const freeSpace = drives.reduce((sum, d) => sum + d.free_space, 0);
   const usagePercent = totalSpace > 0 ? (usedSpace / totalSpace) * 100 : 0;
+  const freePercent = totalSpace > 0 ? (freeSpace / totalSpace) * 100 : 0;
 
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
+  const totalParts = formatBytesParts(totalSpace);
+  const usedParts = formatBytesParts(usedSpace);
+  const freeParts = formatBytesParts(freeSpace);
+  const accessibleDrives = drives.filter((d) => d.is_accessible);
 
   const getDriveTypeLabel = (type: string) => {
     switch (type) {
-      case 'fixed': return 'Local Disk';
-      case 'removable': return 'Removable';
-      case 'network': return 'Network';
-      case 'cdrom': return 'CD/DVD';
-      default: return 'Unknown';
+      case 'fixed':
+        return 'Local Disk';
+      case 'removable':
+        return 'Removable';
+      case 'network':
+        return 'Network';
+      case 'cdrom':
+        return 'CD/DVD';
+      default:
+        return 'Unknown';
     }
   };
 
   const getDriveTypeColor = (type: string) => {
     switch (type) {
-      case 'fixed': return 'blue';
-      case 'removable': return 'green';
-      case 'network': return 'purple';
-      case 'cdrom': return 'gray';
-      default: return 'gray';
+      case 'fixed':
+        return 'blue';
+      case 'removable':
+        return 'green';
+      case 'network':
+        return 'purple';
+      default:
+        return 'gray';
     }
   };
 
-  const accessibleDrives = drives.filter((d) => d.is_accessible);
+  const elapsedSeconds =
+    scan_progress && scan_progress.start_time > 1_000_000_000
+      ? Math.max(0, nowSec - scan_progress.start_time)
+      : scan_progress?.start_time ?? 0;
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-64 items-center justify-center">
         <LoadingState message="Loading drives…" />
       </div>
     );
   }
 
   return (
-    <div className="dashboard space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Dashboard"
-        description="Overview of your storage and connected drives"
+        description="System storage capacity, drive status, and scan controls"
         action={
-          <Button variant="ghost" size="sm" onClick={loadDrives} icon={<RefreshCw className="w-4 h-4" />}>
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={loadDrives}
+              icon={<RefreshCw className="w-4 h-4" />}
+            >
+              Refresh Drives
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleScanAll}
+              disabled={is_scanning || accessibleDrives.length === 0}
+              icon={<Play className="w-4 h-4" />}
+            >
+              Scan All Drives
+            </Button>
+          </div>
         }
       />
 
-      {/* Error banner (kept visible - never hidden) */}
       {current_session?.status === 'failed' && (
-        <div className="sp-alert sp-alert-error">
-          <AlertTriangle className="w-5 h-5" />
+        <div className="sp-alert sp-alert-error" role="alert">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
           <span>Last scan encountered an error. You can start a new scan below.</span>
         </div>
       )}
 
-      {/* Overview metrics */}
+      {/* Compact storage metrics (separated labels, values, and units) */}
       <div className="sp-grid-4">
-        <MetricCard label="Total Storage" value={formatBytes(totalSpace)} icon={<HardDrive className="w-5 h-5" />} />
-        <MetricCard label="Used Space" value={formatBytes(usedSpace)} icon={<AlertTriangle className="w-5 h-5" />} variant="primary" />
-        <MetricCard label="Free Space" value={formatBytes(freeSpace)} icon={<CheckCircle className="w-5 h-5" />} variant="success" />
-        <MetricCard label="Connected Drives" value={accessibleDrives.length} icon={<Copy className="w-5 h-5" />} />
+        <MetricCard
+          label="Total Storage"
+          value={totalParts.value}
+          unit={totalParts.unit}
+          subtext={`${drives.length} volume(s) detected`}
+          icon={<HardDrive className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Used Storage"
+          value={usedParts.value}
+          unit={usedParts.unit}
+          subtext={`${usagePercent.toFixed(1)}% allocated`}
+          icon={<Database className="w-4 h-4" />}
+          variant="primary"
+        />
+        <MetricCard
+          label="Free Storage"
+          value={freeParts.value}
+          unit={freeParts.unit}
+          subtext={`${freePercent.toFixed(1)}% available`}
+          icon={<CheckCircle2 className="w-4 h-4" />}
+          variant="success"
+        />
+        <MetricCard
+          label="Connected Drives"
+          value={accessibleDrives.length}
+          unit={`/ ${drives.length}`}
+          subtext={`${selected_drives.length} selected for scan`}
+          icon={<Copy className="w-4 h-4" />}
+        />
       </div>
 
-      {/* Storage usage card */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Storage Usage</CardTitle>
-          <CardDescription>Overall storage usage across all connected drives</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-6">
-            <div>
-              <Progress
-                value={usedSpace}
-                max={totalSpace}
-                showLabel
-                size="lg"
-                variant="default"
-              >
-                {usagePercent.toFixed(1)}% used
-              </Progress>
-            </div>
-            <div className="flex flex-col gap-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-surface-500 dark:text-surface-400">Used</span>
-                <span className="font-mono">{formatBytes(usedSpace)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-surface-500 dark:text-surface-400">Free</span>
-                <span className="font-mono text-success-600 dark:text-success-400">{formatBytes(freeSpace)}</span>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Quick actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Actions</CardTitle>
-          <CardDescription>Common tasks and shortcuts</CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Button
-            onClick={handleScanAll}
-            disabled={is_scanning}
-            className="sp-btn sp-btn-primary sp-btn-full justify-start gap-3"
-            icon={<Play className="w-5 h-5" />}
-          >
-            Scan All Drives
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={handleScanSelected}
-            disabled={is_scanning || selected_drives.length === 0}
-            className="sp-btn sp-btn-secondary sp-btn-full justify-start gap-3"
-            icon={<HardDrive className="w-5 h-5" />}
-          >
-            Scan Selected ({selected_drives.length})
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => navigate('/cleanup')}
-            className="sp-btn sp-btn-ghost sp-btn-full justify-start gap-3"
-            icon={<Trash2 className="w-5 h-5" />}
-          >
-            View Cleanup Recommendations
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => navigate('/duplicates')}
-            className="sp-btn sp-btn-ghost sp-btn-full justify-start gap-3"
-            icon={<Copy className="w-5 h-5" />}
-          >
-            Find Duplicate Files
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Scan in progress */}
+      {/* Live Scan Progress */}
       {is_scanning && scan_progress && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Scan in Progress</CardTitle>
-            <CardDescription>Scanning {scan_progress.files_scanned.toLocaleString()} files…</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <Card padding="sm" className="border-[var(--color-primary)]">
+          <CardContent className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <StatusBadge variant="blue" size="sm">
+                  {scan_progress.stage}
+                </StatusBadge>
+                <span className="font-semibold text-[13px] text-[var(--color-text-primary)]">
+                  Scanning {scan_progress.files_scanned.toLocaleString()} files •{' '}
+                  {scan_progress.directories_scanned.toLocaleString()} folders
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-[var(--color-text-secondary)]">
+                <span className="font-mono">{formatBytes(scan_progress.total_size)}</span>
+                <span className="font-mono flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  {formatDurationSeconds(elapsedSeconds)}
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleCancelScan}
+                  icon={<Square className="w-3.5 h-3.5" />}
+                >
+                  Cancel Scan
+                </Button>
+              </div>
+            </div>
             <Progress
               value={scan_progress.files_scanned}
-              max={Math.max(scan_progress.files_scanned + 1000, scan_progress.files_scanned)}
-              showLabel
-              size="lg"
-            >
-              Scanning…
-            </Progress>
-            <p className="text-sm text-surface-500 dark:text-surface-400 mt-2 font-mono truncate">
-              {scan_progress.current_path}
-            </p>
-            <Button variant="secondary" onClick={handleCancelScan} className="mt-4" icon={<RefreshCw className="w-4 h-4" />}>
-              Cancel Scan
-            </Button>
+              max={Math.max(scan_progress.files_scanned + 500, 1000)}
+              size="sm"
+            />
+            <div className="text-xs font-mono text-[var(--color-text-muted)] truncate">
+              {scan_progress.current_path || 'Preparing scan…'}
+            </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Connected drives */}
-      <Card>
-        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Storage Utilization + Quick Actions & Recent Scan */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <Card className="lg:col-span-2" padding="sm">
+          <CardHeader className="mb-3 flex items-center justify-between">
+            <div>
+              <CardTitle>Storage Utilization</CardTitle>
+              <CardDescription>Combined capacity across connected volumes</CardDescription>
+            </div>
+            <span className="text-xs font-mono font-semibold text-[var(--color-text-primary)]">
+              {usagePercent.toFixed(1)}% used
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Progress
+              value={usedSpace}
+              max={totalSpace || 1}
+              showLabel
+              labelRight={`${formatBytes(usedSpace)} / ${formatBytes(totalSpace)}`}
+              size="md"
+              variant={usagePercent > 90 ? 'error' : usagePercent > 75 ? 'warning' : 'default'}
+            >
+              {`${formatBytes(freeSpace)} free`}
+            </Progress>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              {drives.slice(0, 4).map((drive) => {
+                const pct =
+                  drive.total_space > 0 ? (drive.used_space / drive.total_space) * 100 : 0;
+                return (
+                  <div
+                    key={drive.letter}
+                    className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="font-medium text-[var(--color-text-primary)] truncate">
+                          {drive.letter}: {drive.label || getDriveTypeLabel(drive.drive_type)}
+                        </span>
+                        <span className="font-mono text-[var(--color-text-muted)]">
+                          {pct.toFixed(0)}%
+                        </span>
+                      </div>
+                      <Progress
+                        value={drive.used_space}
+                        max={drive.total_space || 1}
+                        size="sm"
+                        variant={pct > 90 ? 'error' : pct > 75 ? 'warning' : 'default'}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card padding="sm">
+          <CardHeader className="mb-3">
+            <CardTitle>Quick Actions</CardTitle>
+            <CardDescription>Run scans or inspect storage results</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <label htmlFor="dashboard-scan-type" className="text-xs font-medium text-[var(--color-text-secondary)] whitespace-nowrap">
+                Scan mode:
+              </label>
+              <select
+                id="dashboard-scan-type"
+                value={scanType}
+                onChange={(e) => setScanType(e.target.value as 'full' | 'quick' | 'incremental')}
+                className="sp-select h-8 text-xs"
+              >
+                <option value="full">Full (BLAKE3)</option>
+                <option value="quick">Quick (Metadata)</option>
+                <option value="incremental">Incremental</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              <Button
+                onClick={handleScanSelected}
+                disabled={is_scanning || selected_drives.length === 0}
+                variant="primary"
+                className="w-full justify-start"
+                icon={<HardDrive className="w-4 h-4" />}
+              >
+                Scan Selected ({selected_drives.length})
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => navigate('/cleanup')}
+                className="w-full justify-start"
+                icon={<Trash2 className="w-4 h-4" />}
+              >
+                Smart Cleanup
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => navigate('/duplicates')}
+                className="w-full justify-start"
+                icon={<Copy className="w-4 h-4" />}
+              >
+                Find Duplicate Files
+              </Button>
+            </div>
+
+            {current_session && (
+              <div className="pt-2 border-t border-[var(--color-border)] text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--color-text-muted)]">Recent scan</span>
+                  <StatusBadge
+                    variant={
+                      current_session.status === 'completed'
+                        ? 'green'
+                        : current_session.status === 'failed'
+                          ? 'red'
+                          : 'blue'
+                    }
+                    size="sm"
+                  >
+                    {current_session.status}
+                  </StatusBadge>
+                </div>
+                <div className="flex items-center justify-between text-[var(--color-text-secondary)]">
+                  <span className="font-mono">
+                    {current_session.drive_letters.join(', ')}: •{' '}
+                    {current_session.total_files.toLocaleString()} files
+                  </span>
+                  <span className="font-mono">{formatBytes(current_session.total_size)}</span>
+                </div>
+                <div className="flex items-center justify-between text-[var(--color-text-muted)]">
+                  <span>{formatDateTime(current_session.started_at)}</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/history')}
+                    className="text-[var(--color-primary)] hover:underline font-medium"
+                  >
+                    History →
+                  </button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Connected Drives Table */}
+      <Card padding="none">
+        <div className="sp-card-header flex items-center justify-between">
           <div>
             <CardTitle>Connected Drives</CardTitle>
-            <CardDescription>{drives.length} drive(s) detected</CardDescription>
+            <CardDescription>{drives.length} volume(s) detected</CardDescription>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {drives.length === 0 ? (
-            <EmptyState
-              title="No drives detected"
-              description="Click Refresh to check for connected drives"
-              icon={<HardDrive className="w-10 h-10 text-surface-300 dark:text-surface-600" />}
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="sp-table">
-                <thead>
-                  <tr>
-                    <th className="sp-table-header">Drive</th>
-                    <th className="sp-table-header">Label</th>
-                    <th className="sp-table-header">Type</th>
-                    <th className="sp-table-header">Usage</th>
-                    <th className="sp-table-header">Status</th>
-                    <th className="sp-table-header">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {drives.map((drive) => (
-                    <tr key={drive.letter} className="sp-table-row">
-                      <td className="sp-table-cell font-mono font-medium">{drive.letter}:</td>
-                      <td className="sp-table-cell">{drive.label || '—'}</td>
-                      <td className="sp-table-cell">
-                        <Badge variant={getDriveTypeColor(drive.drive_type) as any}>
+          {drives.length > 0 && (
+            <span className="text-xs text-[var(--color-text-muted)]">
+              Select fixed drives to include in targeted scans
+            </span>
+          )}
+        </div>
+
+        {drives.length === 0 ? (
+          <EmptyState
+            title="No drives detected"
+            description="Click Refresh Drives to check for connected storage volumes"
+            icon={<HardDrive className="sp-empty-icon" />}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="sp-table">
+              <thead>
+                <tr>
+                  <th className="w-10 text-center">Sel</th>
+                  <th>Drive</th>
+                  <th>Label</th>
+                  <th>Filesystem</th>
+                  <th>Type</th>
+                  <th className="w-52">Usage</th>
+                  <th>Free</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {drives.map((drive) => {
+                  const pct =
+                    drive.total_space > 0 ? (drive.used_space / drive.total_space) * 100 : 0;
+                  return (
+                    <tr key={drive.letter}>
+                      <td className="text-center">
+                        <input
+                          type="checkbox"
+                          checked={selected_drives.includes(drive.letter)}
+                          onChange={() => toggleDrive(drive.letter)}
+                          disabled={!drive.is_accessible || drive.drive_type !== 'fixed'}
+                          aria-label={`Select drive ${drive.letter}`}
+                          className="w-4 h-4 rounded border-[var(--color-border)] text-[var(--color-primary)] disabled:opacity-40"
+                        />
+                      </td>
+                      <td className="font-mono font-semibold">{drive.letter}:</td>
+                      <td>{drive.label || '—'}</td>
+                      <td className="font-mono text-xs text-[var(--color-text-secondary)]">
+                        {drive.filesystem || '—'}
+                      </td>
+                      <td>
+                        <Badge variant={getDriveTypeColor(drive.drive_type) as 'blue' | 'green' | 'purple' | 'gray'}>
                           {getDriveTypeLabel(drive.drive_type)}
                         </Badge>
                       </td>
-                      <td className="sp-table-cell">
-                        <div className="w-40">
-                          <Progress value={drive.used_space} max={drive.total_space} showLabel size="sm" />
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 min-w-[96px]">
+                            <Progress
+                              value={drive.used_space}
+                              max={drive.total_space || 1}
+                              size="sm"
+                              variant={pct > 90 ? 'error' : pct > 75 ? 'warning' : 'default'}
+                            />
+                          </div>
+                          <span className="text-xs font-mono text-[var(--color-text-secondary)] whitespace-nowrap">
+                            {pct.toFixed(0)}%
+                          </span>
                         </div>
                       </td>
-                      <td className="sp-table-cell">
+                      <td className="font-mono text-xs whitespace-nowrap">
+                        {formatBytes(drive.free_space)}
+                      </td>
+                      <td>
                         {drive.is_accessible ? (
-                          <StatusBadge variant="green">Accessible</StatusBadge>
+                          <StatusBadge variant="green" size="sm">
+                            Accessible
+                          </StatusBadge>
                         ) : (
-                          <StatusBadge variant="red">Inaccessible</StatusBadge>
+                          <StatusBadge variant="red" size="sm">
+                            Inaccessible
+                          </StatusBadge>
                         )}
                       </td>
-                      <td className="sp-table-cell">
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selected_drives.includes(drive.letter)}
-                            onChange={() => toggleDrive(drive.letter)}
-                            disabled={!drive.is_accessible || drive.drive_type !== 'fixed'}
-                            aria-label={`Select drive ${drive.letter}`}
-                            className="w-4 h-4 rounded border border-surface-300 text-primary-600 focus:ring-primary-500 disabled:opacity-50"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => navigate(`/drives?drive=${drive.letter}`)}
-                            disabled={!drive.is_accessible}
-                            icon={<ExternalLink className="w-4 h-4" />}
-                          >
-                            Analyze
-                          </Button>
-                        </div>
+                      <td className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => navigate(`/drives?drive=${drive.letter}`)}
+                          disabled={!drive.is_accessible}
+                          icon={<ExternalLink className="w-3.5 h-3.5" />}
+                        >
+                          Analyze
+                        </Button>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );
