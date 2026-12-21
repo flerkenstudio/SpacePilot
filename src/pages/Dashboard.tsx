@@ -289,8 +289,8 @@ export default function Dashboard() {
       )}
 
       {/* Storage Utilization + Quick Actions & Recent Scan */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <Card className="lg:col-span-2" padding="sm">
+      <div className="grid grid-cols-1 min-[1180px]:grid-cols-3 gap-3 min-w-0">
+        <Card className="min-[1180px]:col-span-2 min-w-0" padding="sm">
           <CardHeader className="mb-3 flex items-center justify-between">
             <div>
               <CardTitle>Storage Utilization</CardTitle>
@@ -354,7 +354,7 @@ export default function Dashboard() {
             <CardDescription>Run scans or inspect storage results</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <label htmlFor="dashboard-scan-type" className="text-xs font-medium text-[var(--color-text-secondary)] whitespace-nowrap">
                 Scan mode:
               </label>
@@ -362,7 +362,7 @@ export default function Dashboard() {
                 id="dashboard-scan-type"
                 value={scanType}
                 onChange={(e) => setScanType(e.target.value as 'full' | 'quick' | 'incremental')}
-                className="sp-select h-8 text-xs"
+                className="sp-select h-8 text-xs min-w-0 flex-1"
               >
                 <option value="full">Full (BLAKE3)</option>
                 <option value="quick">Quick (Metadata)</option>
@@ -459,8 +459,8 @@ export default function Dashboard() {
             icon={<HardDrive className="sp-empty-icon" />}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="sp-table">
+          <div className="w-full min-w-0 overflow-x-auto">
+            <table className="sp-table min-w-[680px]">
               <thead>
                 <tr>
                   <th className="w-10 text-center">Sel</th>

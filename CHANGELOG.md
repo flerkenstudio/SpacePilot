@@ -5,6 +5,21 @@ All notable changes to SpacePilot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-21
+
+### Fixed
+- **Responsive layout & horizontal overflow**: added `min-width: 0` across `.sp-page-content`, `.sp-card`, `.sp-card-header`, `.sp-card-content`, `.sp-metric-card`, and `PageHeader` action container; allowed `PageHeader` actions to wrap; adjusted `Dashboard` 3-column breakpoint from `lg:grid-cols-3` to `min-[1180px]:grid-cols-3` and `sp-grid-4` 2-column breakpoint to `1120px`; narrowed sidebar at `<=1280px`; added `min-w-0 overflow-x-auto` table wrappers so wide tables scroll internally instead of widening the page.
+- **Progress bar accuracy & reduced-motion clarity**: shortened `.sp-indeterminate-bar` from `34%` to `24%` and replaced the solid `100%` reduced-motion bar with a diagonal striped pattern so an unknown-total active scan never resembles a nearly-complete determinate bar.
+- **Overall vs. per-drive progress separation**: `ScanActivityPanel` now clearly distinguishes completed-drive overall progress (`0 / N drives done`) from the current drive's unknown-total indeterminate scan (`Total unknown`).
+- **Rolling throughput visualization (fixed flat-line chart)**: added `computeThroughputSeries()` in `src/utils/scanEvents.ts` to compute true rolling 30-second interval rates instead of plotting cumulative average throughput, added auto-scaled Y-axis ticks (`max`/`0`), explicit time window label, `files/s` ↔ `MB/s` toggle, separate **Cur** vs **Avg** readouts, and an honest zero-interval/collecting-samples state.
+- **Compact scanning status hierarchy**: reorganized `ScanActivityPanel` into 4 scannable bands (status/drive/cancel header, separated progress + phase stepper, 4-cell KPI row including dedicated Hashing card, and `splitPathParts` filename/parent activity + rolling chart).
+
+### Added
+- Regression tests in `src/test/scan-animation.test.tsx` for `splitPathParts`, `computeThroughputSeries` (rolling interval vs cumulative avg, zero throughput, insufficient samples), multi-drive progress separation, and `files/s` ↔ `MB/s` chart toggle.
+
+### Changed
+- Bumped authoritative version to `1.1.2` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `Layout.tsx`, and `Settings.tsx`.
+
 ## [1.1.1] - 2026-12-21
 
 ### Fixed

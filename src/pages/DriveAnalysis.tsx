@@ -328,7 +328,7 @@ export default function DriveAnalysis() {
               aria-label="Select drive"
               value={driveLetter}
               onChange={(e) => handleDriveChange(e.target.value)}
-              className="sp-select w-36 h-8 text-xs"
+              className="sp-select w-28 sm:w-32 h-8 text-xs"
             >
               {(drives.length > 0 ? drives : [{ letter: driveLetter, label: 'Local Disk' } as Drive]).map(
                 (d) => (
@@ -343,7 +343,7 @@ export default function DriveAnalysis() {
               aria-label="Scan type"
               value={scanType}
               onChange={(e) => setScanType(e.target.value as 'full' | 'quick' | 'incremental')}
-              className="sp-select w-32 h-8 text-xs"
+              className="sp-select w-28 sm:w-32 h-8 text-xs"
             >
               <option value="full">Full Scan</option>
               <option value="quick">Quick Scan</option>
@@ -440,20 +440,20 @@ export default function DriveAnalysis() {
       {drive && (
         <Card padding="sm">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2.5 min-w-[160px]">
-              <div className="w-8 h-8 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center">
+            <div className="flex items-center gap-2.5 min-w-0 sm:min-w-[160px]">
+              <div className="w-8 h-8 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center flex-shrink-0">
                 <HardDrive className="w-4 h-4" />
               </div>
-              <div>
-                <div className="text-[13px] font-semibold text-[var(--color-text-primary)]">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-[var(--color-text-primary)] truncate">
                   {drive.letter}: {drive.label || 'Local Disk'}
                 </div>
-                <div className="text-xs text-[var(--color-text-muted)]">
+                <div className="text-xs text-[var(--color-text-muted)] truncate">
                   {drive.filesystem || 'NTFS'} • {drive.drive_type}
                 </div>
               </div>
             </div>
-            <div className="flex-1 min-w-[220px]">
+            <div className="flex-1 min-w-0 sm:min-w-[200px]">
               <Progress
                 value={drive.used_space}
                 max={drive.total_space || 1}
@@ -535,8 +535,8 @@ export default function DriveAnalysis() {
             </Card>
           ) : (
             <>
-              {activeTab === 'overview' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sp-tab-panel">
+          {activeTab === 'overview' && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 sp-tab-panel min-w-0">
                   <Card padding="sm">
                     <CardHeader className="mb-3">
                       <CardTitle>Storage by Category</CardTitle>
@@ -723,8 +723,8 @@ export default function DriveAnalysis() {
                       description="Run a scan to identify the largest folders."
                     />
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="sp-table">
+                    <div className="w-full min-w-0 overflow-x-auto">
+                      <table className="sp-table min-w-[640px]">
                         <thead>
                           <tr>
                             <th className="w-10">#</th>
@@ -787,8 +787,8 @@ export default function DriveAnalysis() {
                       icon={<File className="sp-empty-icon" />}
                     />
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="sp-table">
+                    <div className="w-full min-w-0 overflow-x-auto">
+                      <table className="sp-table min-w-[640px]">
                         <thead>
                           <tr>
                             <th className="w-10">#</th>
@@ -851,8 +851,8 @@ export default function DriveAnalysis() {
                       icon={<Download className="sp-empty-icon" />}
                     />
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="sp-table">
+                    <div className="w-full min-w-0 overflow-x-auto">
+                      <table className="sp-table min-w-[640px]">
                         <thead>
                           <tr>
                             <th className="w-10">#</th>

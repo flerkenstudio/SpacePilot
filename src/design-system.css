@@ -257,6 +257,8 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
+    min-width: 0;
+    max-width: 100%;
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   }
 
@@ -267,6 +269,7 @@
   .sp-card-header {
     padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--color-border);
+    min-width: 0;
   }
 
   .sp-card > .mb-6 {
@@ -280,6 +283,7 @@
 
   .sp-card-content {
     padding: var(--space-4);
+    min-width: 0;
   }
 
   .sp-card-footer {
@@ -298,6 +302,7 @@
     box-shadow: var(--shadow-sm);
     padding: 0.875rem 1rem;
     min-height: 98px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -577,11 +582,13 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    overflow-x: hidden;
     background-color: var(--color-bg);
   }
 
   .sp-page-content {
     flex: 1;
+    min-width: 0;
     padding: var(--content-padding);
     width: 100%;
     max-width: var(--max-content-width);
@@ -616,12 +623,21 @@
     gap: var(--space-3);
   }
 
-  @media (max-width: 1024px) {
+  @media (max-width: 1120px) {
     .sp-grid-4 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .sp-grid-6 {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1280px) {
+    :root,
+    .light,
+    .dark {
+      --sidebar-width: 196px;
+      --content-padding: 16px;
     }
   }
 
@@ -813,16 +829,16 @@
   top: 0;
   bottom: 0;
   left: 0;
-  width: 34%;
+  width: 24%;
   border-radius: inherit;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    var(--color-primary) 45%,
-    var(--color-primary-hover) 55%,
+    var(--color-primary) 35%,
+    var(--color-primary-hover) 65%,
     transparent 100%
   );
-  animation: sp-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: sp-indeterminate 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   will-change: transform;
 }
 
@@ -922,9 +938,15 @@
 
   .sp-indeterminate-bar {
     width: 100%;
-    opacity: 0.55;
+    opacity: 0.45;
     transform: none !important;
-    background: var(--color-primary);
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--color-primary),
+      var(--color-primary) 6px,
+      transparent 6px,
+      transparent 12px
+    );
   }
 }
 
@@ -938,7 +960,13 @@
 
 [data-reduced-motion="true"] .sp-indeterminate-bar {
   width: 100%;
-  opacity: 0.55;
+  opacity: 0.45;
   transform: none !important;
-  background: var(--color-primary);
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--color-primary),
+    var(--color-primary) 6px,
+    transparent 6px,
+    transparent 12px
+  );
 }

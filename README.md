@@ -107,21 +107,21 @@ All screenshots were captured from the actual running Windows desktop applicatio
 
 ### End users (download release)
 
-The current release is **v1.1.1 (Latest)**, which fixes the `v1.1.0` Windows installer white-screen (`localhost:1420`) and black console-window issues by building through `npx tauri build --bundles msi,nsis --features custom-protocol` with `windows_subsystem = "windows"`. Verified by installing, launching (with no dev server), visually inspecting, and uninstalling the Windows NSIS build cleanly while preserving local SQLite data.
+The current release is **v1.1.2 (Latest)**, which fixes responsive layout overflow across common Windows resolutions, separates overall multi-drive vs. unknown-total per-drive progress, replaces the flattened throughput sparkline with a rolling 30-second interval chart (`files/s` ↔ `MB/s`, auto-scaled Y-axis, **Cur** vs **Avg**), and streamlines the scanning status hierarchy. Built via `npx tauri build --bundles msi,nsis --features custom-protocol` with `windows_subsystem = "windows"` and verified by installing, launching, and uninstalling the Windows NSIS build cleanly.
 
-Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.1.1):
+Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.1.2):
 
 | Asset | Description |
 |-------|-------------|
-| `SpacePilot_1.1.1_x64_en-US.msi` | Windows x64 MSI installer (6.32 MiB) |
-| `SpacePilot_1.1.1_x64-setup.exe` | Windows x64 NSIS installer (4.52 MiB, per-user) |
+| `SpacePilot_1.1.2_x64_en-US.msi` | Windows x64 MSI installer (6.32 MiB) |
+| `SpacePilot_1.1.2_x64-setup.exe` | Windows x64 NSIS installer (4.52 MiB, per-user) |
 | `SHA256SUMS.txt` | SHA-256 checksums for the installers |
 
-1. Download the MSI or NSIS installer from the [releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.1.1).
+1. Download the MSI or NSIS installer from the [releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.1.2).
 2. Verify the SHA-256 checksum against `SHA256SUMS.txt` before installing:
    ```powershell
-   Get-FileHash .\SpacePilot_1.1.1_x64_en-US.msi -Algorithm SHA256
-   Get-FileHash .\SpacePilot_1.1.1_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\SpacePilot_1.1.2_x64_en-US.msi -Algorithm SHA256
+   Get-FileHash .\SpacePilot_1.1.2_x64-setup.exe -Algorithm SHA256
    ```
 3. Run the installer (MSI installs per-machine; NSIS installs per-user in `currentUser` mode).
 4. Launch SpacePilot from the Start Menu.

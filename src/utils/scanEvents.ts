@@ -249,3 +249,126 @@ export function truncateMiddlePath(filePath: string, maxLength = 76): string {
   const tailLen = Math.max(16, maxLength - headLen - 3);
   return `${filePath.slice(0, headLen)}…${filePath.slice(filePath.length - tailLen)}`;
 }
+
+/**
+ * Splits a Windows or POSIX file path into its base name and parent directory.
+ */
+export function splitPathParts(filePath: string): { name: string; parent: string } {
+  if (!filePath) return { name: '', parent: '' };
+  const trimmed = filePath.replace(/[\\/]+$/, '');
+  if (!trimmed) return { name: filePath, parent: '' };
+  const lastSep = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  if (lastSep === -1) return { name: trimmed, parent: '' };
+  if (lastSep === 2 && /^[A-Za-z]:/.test(trimmed)) {
+    return { name: trimmed.slice(3), parent: trimmed.slice(0, 3) };
+  }
+  return {
+    name: trimmed.slice(lastSep + 1),
+    parent: trimmed.slice(0, lastSep),
+  };
+}
+
+export interface ThroughputSample {
+  timestamp_ms: number;
+  filesPerSecond: number;
+  bytesPerSecond: number;
+}
+
+export interface ThroughputSeries {
+  samples: ThroughputSample[];
+  currentFilesPerSec: number | null;
+  currentBytesPerSec: number | null;
+  avgFilesPerSec: number | null;
+  avgBytesPerSec: number | null;
+  peakFilesPerSec: number;
+  peakBytesPerSec: number;
+  windowSeconds: number;
+}
+
+/**
+ * Computes true rolling interval throughput (NOT flattened cumulative average)
+ * strictly from consecutive genuine ScanActivityPoint samples inside `windowMs`.
+ */
+export function computeThroughputSeries(
+  activity: ReadonlyArray<{
+    timestamp_ms: number;
+    files_scanned: number;
+    total_size: number;
+    files_per_second: number | null;
+  }>,
+  windowMs = 30_000
+): ThroughputSeries {
+  if (activity.length < 2) {
+    return {
+      samples: [],
+      currentFilesPerSec: null,
+      currentBytesPerSec: null,
+      avgFilesPerSec: null,
+      avgBytesPerSec: null,
+      peakFilesPerSec: 0,
+      peakBytesPerSec: 0,
+      windowSeconds: 0,
+    };
+  }
+
+  const latestTs = activity[activity.length - 1].timestamp_ms;
+  const cutoff = latestTs - windowMs;
+  const rawIntervals: ThroughputSample[] = [];
+
+  for (let i = 1; i < activity.length; i++) {
+    const prev = activity[i - 1];
+    const curr = activity[i];
+    const dtMs = curr.timestamp_ms - prev.timestamp_ms;
+    if (dtMs <= 0) continue;
+    // Skip points before rolling window (keep only if curr is inside the window)
+    if (curr.timestamp_ms < cutoff) continue;
+
+    const dtSec = dtMs / 1000;
+    const df = Math.max(0, curr.files_scanned - prev.files_scanned);
+    const db = Math.max(0, curr.total_size - prev.total_size);
+    rawIntervals.push({
+      timestamp_ms: curr.timestamp_ms,
+      filesPerSecond: df / dtSec,
+      bytesPerSecond: db / dtSec,
+    });
+  }
+
+  if (rawIntervals.length === 0) {
+    return {
+      samples: [],
+      currentFilesPerSec: null,
+      currentBytesPerSec: null,
+      avgFilesPerSec: null,
+      avgBytesPerSec: null,
+      peakFilesPerSec: 0,
+      peakBytesPerSec: 0,
+      windowSeconds: 0,
+    };
+  }
+
+  const first = activity[0];
+  const last = activity[activity.length - 1];
+  const totalElapsedSec = (last.timestamp_ms - first.timestamp_ms) / 1000;
+  const windowFirstTs = rawIntervals[0].timestamp_ms;
+  const windowSpanSec = Math.max(1, Math.round((last.timestamp_ms - windowFirstTs) / 1000));
+
+  const latest = rawIntervals[rawIntervals.length - 1];
+  const peakFilesPerSec = rawIntervals.reduce((m, s) => Math.max(m, s.filesPerSecond), 0);
+  const peakBytesPerSec = rawIntervals.reduce((m, s) => Math.max(m, s.bytesPerSecond), 0);
+
+  const avgFilesPerSec =
+    totalElapsedSec > 0 ? Math.max(0, last.files_scanned - first.files_scanned) / totalElapsedSec : null;
+  const avgBytesPerSec =
+    totalElapsedSec > 0 ? Math.max(0, last.total_size - first.total_size) / totalElapsedSec : null;
+
+  return {
+    samples: rawIntervals,
+    currentFilesPerSec: latest.filesPerSecond,
+    currentBytesPerSec: latest.bytesPerSecond,
+    avgFilesPerSec,
+    avgBytesPerSec,
+    peakFilesPerSec,
+    peakBytesPerSec,
+    windowSeconds: windowSpanSec,
+  };
+}

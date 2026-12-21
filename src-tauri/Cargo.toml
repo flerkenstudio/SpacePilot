@@ -1,6 +1,6 @@
 [package]
 name = "spacepilot"
-version = "1.1.1"
+version = "1.1.2"
 description = "Smart Local Storage Analyzer & Cleaner"
 authors = ["SpacePilot Team"]
 edition = "2021"

@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
+  computeThroughputSeries,
   createProgressThrottler,
   getPhaseStatus,
   getScanPhases,
+  splitPathParts,
   truncateMiddlePath,
   validateScanProgress,
   validateScanSession,
@@ -242,13 +244,65 @@ describe('Animation & Status Components', () => {
     );
 
     expect(screen.getByText(/420 files/)).toBeInTheDocument();
-    expect(screen.getByText(/140 files\/s/)).toBeInTheDocument();
-    expect(screen.getByText('Hashing')).toBeInTheDocument();
+    expect(screen.getByText(/Cur: 320 files\/s/)).toBeInTheDocument();
+    expect(screen.getAllByText('Hashing').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('200 hashed')).toBeInTheDocument();
     expect(screen.getByTitle('C:\\Temp\\sample_payload.bin')).toBeInTheDocument();
-    expect(screen.getByText('Drive 1/2')).toBeInTheDocument();
+    expect(screen.getByText('sample_payload.bin')).toBeInTheDocument();
+    expect(screen.getByText('0 / 2 drives done')).toBeInTheDocument();
+    expect(screen.getByText('Overall drive progress')).toBeInTheDocument();
+    expect(screen.getByText('Total unknown')).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'MB/s' }));
+    expect(screen.getByText(/Cur: 15\.12 KB\/s/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Cancel Scan/i }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits Windows paths cleanly and computes true rolling throughput intervals', () => {
+    expect(splitPathParts('C:\\Users\\Demo\\report.pdf')).toEqual({
+      name: 'report.pdf',
+      parent: 'C:\\Users\\Demo',
+    });
+    expect(splitPathParts('C:\\pagefile.sys')).toEqual({
+      name: 'pagefile.sys',
+      parent: 'C:\\',
+    });
+
+    // Insufficient data returns null rates
+    expect(computeThroughputSeries([]).samples).toHaveLength(0);
+    expect(
+      computeThroughputSeries([
+        { timestamp_ms: 1000, files_scanned: 10, total_size: 1000, files_per_second: 10 },
+      ]).currentFilesPerSec
+    ).toBeNull();
+
+    // Rolling interval differs from flattened cumulative average
+    const series = computeThroughputSeries(
+      [
+        { timestamp_ms: 0, files_scanned: 0, total_size: 0, files_per_second: 0 },
+        { timestamp_ms: 1000, files_scanned: 1000, total_size: 100000, files_per_second: 1000 },
+        { timestamp_ms: 2000, files_scanned: 1100, total_size: 110000, files_per_second: 550 },
+        { timestamp_ms: 3000, files_scanned: 1200, total_size: 120000, files_per_second: 400 },
+      ],
+      30_000
+    );
+    expect(series.currentFilesPerSec).toBe(100);
+    expect(series.avgFilesPerSec).toBe(400);
+    expect(series.peakFilesPerSec).toBe(1000);
+    expect(series.windowSeconds).toBe(2);
+
+    // Zero interval renders cleanly
+    const zero = computeThroughputSeries(
+      [
+        { timestamp_ms: 0, files_scanned: 100, total_size: 5000, files_per_second: 100 },
+        { timestamp_ms: 1000, files_scanned: 100, total_size: 5000, files_per_second: 50 },
+        { timestamp_ms: 2000, files_scanned: 100, total_size: 5000, files_per_second: 33 },
+      ],
+      30_000
+    );
+    expect(zero.currentFilesPerSec).toBe(0);
+    expect(zero.peakFilesPerSec).toBe(0);
   });
 
   it('renders ScanCompletionBanner accurately for completed, cancelled, and failed states', () => {

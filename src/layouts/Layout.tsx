@@ -273,7 +273,7 @@ export default function Layout() {
 
           {!collapsed && (
             <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] text-[var(--color-text-muted)] flex items-center justify-between">
-              <span>v1.1.1</span>
+              <span>v1.1.2</span>
               <span>Local SQLite</span>
             </div>
           )}
