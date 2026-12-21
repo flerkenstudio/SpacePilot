@@ -2,7 +2,7 @@
 
 ## Screenshot Status
 
-**7 of 8 required screenshots were captured** from the actual running SpacePilot Windows desktop application during this session (2026-12-17). All were captured at a consistent 1618 × 1047 window size. No AI-generated or fabricated screenshots are used.
+**7 of 8 required screenshots were captured** from the actual running SpacePilot Windows desktop application (updated 2026-12-18 with the compact Windows desktop redesign; captured prior to the `1.0.2` version bump, so the UI footer displays `v1.0.1`). All were captured at a consistent 1618 × 1047 window size. No AI-generated or fabricated screenshots are used.
 
 | Screenshot | Status | Notes |
 |------------|--------|-------|

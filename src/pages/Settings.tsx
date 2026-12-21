@@ -254,7 +254,7 @@ export default function Settings() {
             <div className="space-y-1.5 text-xs text-[var(--color-text-secondary)]">
               <div className="flex justify-between">
                 <span>Version</span>
-                <span className="font-mono text-[var(--color-text-primary)]">1.0.1</span>
+                <span className="font-mono text-[var(--color-text-primary)]">1.0.2</span>
               </div>
               <div className="flex justify-between">
                 <span>Platform</span>
@@ -684,7 +684,7 @@ export default function Settings() {
                   </div>
                   <div>
                     <span className="text-[var(--color-text-muted)] block">Version</span>
-                    <span className="font-mono font-semibold">1.0.1</span>
+                    <span className="font-mono font-semibold">1.0.2</span>
                   </div>
                   <div>
                     <span className="text-[var(--color-text-muted)] block">Runtime</span>

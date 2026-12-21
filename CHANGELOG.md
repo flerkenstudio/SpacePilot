@@ -5,38 +5,38 @@ All notable changes to SpacePilot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-- Tauri managed database state: `src-tauri/src/lib.rs` now registers
-  `Arc<Database>` (wrapping the SQLite pool) via `app.manage()` so every
-  `State<'_, Arc<Database>>` command (`start_scan`, `get_scan_history`, and all
-  database-backed commands) resolves state instead of failing with
-  `"state not managed for field 'db'"`.
-- UI layout: `Card`, `CardHeader`, `CardContent`, and `CardFooter` rendered
-  children inside an inline `<span>`, breaking block-level layout (e.g. `mb-6`
-  on `CardHeader`). Changed to `<div>`; `Card.test.tsx` updated to assert
-  against the correct root element.
+## [1.0.2] - 2026-12-21
 
 ### Added
-- Regression tests for managed database state, scan-session persistence,
-  scan history across database reopen, meaningful database errors, and
-  concurrent database-operation safety (`src-tauri/tests/database_tests.rs`).
-- `docs/DATABASE_STATE_ROOT_CAUSE.md` documenting the bug, root cause, fix,
-  architecture, and regression tests.
-- Genuine screenshots captured from the running Windows desktop application:
-  `docs/screenshots/{dashboard,drive-analysis,smart-cleanup,duplicate-finder,
-  large-files,scan-history,settings}.png` (consistent 1618 × 1047).
-- `docs/WINDOWS_ACCEPTANCE_TEST_REPORT.md` — full Windows acceptance test
-  results (runtime launch, database, seven-page matrix, security, screenshots,
-  installer status, release decision).
-- `docs/FINAL_ACCEPTANCE_BASELINE.md` — Phase 0 baseline of completed work,
-  test status, environment capabilities, and release blockers.
-- `docs/SCREENSHOT_INDEX.md` updated to reflect captured screenshots.
-- Shared `sp-*` design-system components (Button, Badge, Card, Input,
-  Progress, Select, Toaster) with dark/light theme CSS variables.
-- Component API fixes: Badge and Progress now honor the `size` prop; Progress
-  renders size/transition classes; removed unused imports.
+- Shared `sp-*` design system (`src/design-system.css`, `src/components/ui/*`) with compact desktop layout, `ErrorBoundary`, `ConfirmationDialog`, `DataTable`, `EmptyState`, `ErrorState`, `LoadingState`, `MetricCard`, `PageHeader`, and `StatusBadge` components.
+- Dark and light theme support refined across all seven pages (`Dashboard`, `Drive Analysis`, `Smart Cleanup`, `Duplicate Finder`, `Large Files`, `Scan History`, `Settings`).
+- Regression tests for managed database state, scan-session persistence across reopen, concurrent DB safety (`src-tauri/tests/database_tests.rs`), dashboard null-response resilience (`src/test/dashboard-resilience.test.tsx`), and page workflows (`src/pages/pages.regression.test.tsx`).
+- Genuine desktop application screenshots for all seven pages at consistent resolution under `docs/screenshots/`.
+- GitHub issue and pull request templates (`.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`).
+
+### Changed
+- Bumped authoritative version to `1.0.2` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `Layout.tsx`, and `Settings.tsx`.
+- Compact Windows desktop UI redesign across all seven pages with improved information density, formatting helpers (`src/utils/format.ts`), and responsive controls.
+- Explicit user-confirmed cleanup support for `DuplicateFiles`, `InstallerFiles`, and `OldDownloads` via Recycle Bin or Quarantine while keeping `CleanupMethod::Permanent` strictly blocked for those types.
+- CI workflow updated to run Rust validation and Windows compatibility checks natively on `windows-latest`.
+
+### Fixed
+- Vite dev-server watcher exclusion (`vite.config.ts`) ignoring `**/src-tauri/target/**` and `**/src-tauri/**` to prevent Windows `EBUSY: resource busy or locked` errors during Tauri development.
+- Tauri managed database state: `src-tauri/src/lib.rs` registers `Arc<Database>` via `app.manage()` so database-backed commands resolve state cleanly.
+- White-screen crash prevention for invalid/null backend responses and uncaught render errors.
+- Folder hierarchy tree builder (`get_folder_tree`) now includes nested children sorted by size.
+- UI layout: `Card`, `CardHeader`, `CardContent`, and `CardFooter` render as `<div>` instead of inline `<span>`.
+- Backend analyzer, storage, scanner, and cleaner functional recovery.
+
+### Security
+- `SafetyEngine::is_path_excluded()` enforces user-excluded paths case-insensitively with canonicalization and `\\?\` prefix normalization.
+- `SafetyEngine::is_explicit_user_cleanup_allowed()` strictly preserves protected-path, reparse-point, and in-use checks while continuing to disallow permanent deletion of duplicate/installer/old-download items.
+- Content Security Policy, least-privilege Tauri capabilities, offline-only execution (no network crates), and TOCTOU identity checks preserved unchanged.
+- Note: Installers remain **unsigned** (`certificateThumbprint: null`). Windows Smart App Control / Defender may display a warning on first run.
+
+### Compatibility
+- Windows 10 (1903+) / Windows 11 x64 with Microsoft Edge WebView2 Runtime.
+- Backward-compatible SQLite schema and user settings with `v1.0.1`.
 
 ## [1.0.1] - 2026-12-17
 

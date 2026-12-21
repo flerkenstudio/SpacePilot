@@ -41,7 +41,7 @@ The following genuine screenshots were captured from the running SpacePilot desk
 | `docs/screenshots/settings.png` | Captured | Genuine screenshot from the running application |
 | `docs/screenshots/cleanup-preview.png` | BLOCKED | Requires a completed scan + cleanup preview flow; not safely automatable in the current build environment (no fabricated/mockup screenshots used) |
 
-All screenshots were captured from the actual running Windows desktop application at a consistent 1618 × 1047 window size. No AI-generated or fabricated screenshots are used.
+All screenshots were captured from the actual running Windows desktop application at a consistent 1618 × 1047 window size (captured 2026-12-18 prior to the `1.0.2` version bump, so the UI footer shows `v1.0.1`). No AI-generated or fabricated screenshots are used.
 
 ---
 
@@ -107,22 +107,26 @@ All screenshots were captured from the actual running Windows desktop applicatio
 
 ### End users (download release)
 
-The current release is **v1.0.1 (pre-release)**. Windows GUI runtime verification has been completed (the application launches, initializes its database, and runs without fatal errors), but installer install/launch/uninstall testing and final stable-release promotion are pending.
+The current release is **v1.0.2 (pre-release)**. Automated frontend checks (133/133 Vitest, TypeScript, ESLint, Vite build), Rust checks (`cargo fmt`, `check`, `clippy`, 102/102 tests), and Windows x64 MSI/NSIS builds with SHA-256 verification all pass. Interactive install/launch/uninstall verification and code signing remain pending prior to stable-release promotion.
 
-Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases):
+Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.0.2):
 
 | Asset | Description |
 |-------|-------------|
-| `SpacePilot_1.0.1_x64_en-US.msi` | Windows MSI installer |
-| `SpacePilot_1.0.1_x64-setup.exe` | Windows NSIS installer |
+| `SpacePilot_1.0.2_x64_en-US.msi` | Windows x64 MSI installer (6.32 MiB) |
+| `SpacePilot_1.0.2_x64-setup.exe` | Windows x64 NSIS installer (4.51 MiB, per-user) |
 | `SHA256SUMS.txt` | SHA-256 checksums for the installers |
 
-1. Download the MSI or NSIS installer from the [releases page](https://github.com/flerkenstudio/SpacePilot/releases).
-2. Verify the SHA-256 checksum against `SHA256SUMS.txt` before installing.
-3. Run the installer (per-user, currentUser install mode).
+1. Download the MSI or NSIS installer from the [releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.0.2).
+2. Verify the SHA-256 checksum against `SHA256SUMS.txt` before installing:
+   ```powershell
+   Get-FileHash .\SpacePilot_1.0.2_x64_en-US.msi -Algorithm SHA256
+   Get-FileHash .\SpacePilot_1.0.2_x64-setup.exe -Algorithm SHA256
+   ```
+3. Run the installer (MSI installs per-machine; NSIS installs per-user in `currentUser` mode).
 4. Launch SpacePilot from the Start Menu.
 
-> **Note:** Installers are not code-signed. Windows Smart App Control or Defender may show a warning for unsigned installers on first run. All Windows security protections were left intact during build.
+> **Note:** Installers are not code-signed (`certificateThumbprint: null`). Windows SmartScreen, Smart App Control, or Defender may show a warning for unsigned installers on first run. All Windows security protections were left intact during build.
 
 ### Developers
 
