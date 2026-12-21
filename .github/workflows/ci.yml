@@ -86,7 +86,7 @@ jobs:
         run: cargo clippy --all-targets
       - name: Release build
         working-directory: src-tauri
-        run: cargo build --release
+        run: cargo build --release --features custom-protocol
 
   windows-compatibility:
     name: SpacePilot Windows Compatibility

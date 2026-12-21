@@ -60,20 +60,20 @@ npx tauri build
 ```
 Output locations:
 - Release executable: `src-tauri\target\release\spacepilot.exe`
-- MSI installer: `src-tauri\target\release\bundle\msi\SpacePilot_1.1.0_x64_en-US.msi`
-- NSIS installer: `src-tauri\target\release\bundle\nsis\SpacePilot_1.1.0_x64-setup.exe`
+- MSI installer: `src-tauri\target\release\bundle\msi\SpacePilot_1.1.1_x64_en-US.msi`
+- NSIS installer: `src-tauri\target\release\bundle\nsis\SpacePilot_1.1.1_x64-setup.exe`
 
 ---
 
 ## Production Installation (Windows)
 
 ### MSI Installer
-1. Obtain `SpacePilot_1.1.0_x64_en-US.msi`
-2. Run `msiexec /i SpacePilot_1.1.0_x64_en-US.msi` (or double-click)
+1. Obtain `SpacePilot_1.1.1_x64_en-US.msi`
+2. Run `msiexec /i SpacePilot_1.1.1_x64_en-US.msi` (or double-click)
 3. Launch SpacePilot from the Start menu
 
 ### NSIS Installer
-1. Obtain `SpacePilot_1.1.0_x64-setup.exe`
+1. Obtain `SpacePilot_1.1.1_x64-setup.exe`
 2. Run the setup wizard
 3. Launch SpacePilot from the Start menu
 

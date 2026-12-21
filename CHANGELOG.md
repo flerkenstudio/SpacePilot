@@ -5,6 +5,18 @@ All notable changes to SpacePilot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-21
+
+### Fixed
+- **Installed app white screen / `localhost refused to connect` (`ERR_CONNECTION_REFUSED`)**: previous `v1.1.0` installers were built with `cargo build --release` without the Tauri `custom-protocol` feature, leaving `devUrl` (`http://localhost:1420`) active and omitting embedded `dist/` assets. Added explicit `custom-protocol = ["tauri/custom-protocol"]` feature declaration in `src-tauri/Cargo.toml`, updated CI release build to pass `--features custom-protocol`, and rebuilt both installers with `npx tauri build --bundles msi,nsis --features custom-protocol`.
+- **Unwanted Windows console / terminal window on launch**: added `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` to `src-tauri/src/main.rs` so release builds compile as Windows GUI subsystem (`PE_SUBSYSTEM=2`) while preserving debug console output for `npm run tauri dev`.
+- **Offline privacy hygiene**: removed external Google Fonts `<link>` tags from `index.html` (which violated offline-only expectations and were blocked by CSP); SpacePilot already uses native Windows system font fallbacks.
+- **Version synchronization**: updated authoritative version to `1.1.1` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `Layout.tsx`, and `Settings.tsx`.
+
+### Verified
+- Installed `SpacePilot_1.1.1_x64-setup.exe` silently on Windows, launched the installed executable (`C:\Users\...\AppData\Local\SpacePilot\spacepilot.exe`) with zero dev server running, confirmed `PE_SUBSYSTEM=2`, zero child console processes (`msedgewebview2.exe` only), zero TCP port `1420` connections, captured a live screenshot showing the rendered Dashboard with real drive discovery and SQLite DB data, and cleanly uninstalled while preserving `%APPDATA%\spacepilot\SpacePilot\data\spacepilot.db`.
+- Extracted `SpacePilot_1.1.1_x64_en-US.msi` via `msiexec /a` and confirmed the packaged `spacepilot.exe` has `PE_SUBSYSTEM=2` and embedded `dist/` JS/CSS assets (`index-_Jvo7WxL.js`, `index-BiC4_CFm.css`).
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
