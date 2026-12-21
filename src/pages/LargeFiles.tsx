@@ -334,7 +334,7 @@ export default function LargeFiles() {
           />
         </Card>
       ) : (
-        <Card padding="none">
+        <Card padding="none" className="sp-fade-in-up">
           <div className="sp-card-header flex items-center justify-between">
             <div>
               <CardTitle>Results</CardTitle>

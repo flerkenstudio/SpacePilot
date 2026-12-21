@@ -10,14 +10,20 @@ import type {
   Recommendation, 
   CleanupOperation, 
   UserSettings,
+  ScanActivityPoint,
+  ScanPathEntry,
   AppState 
 } from '@/types';
+
+const MAX_ACTIVITY_POINTS = 60;
+const MAX_RECENT_PATHS = 5;
 
 interface StoreActions {
   setDrives: (drives: Drive[]) => void;
   setSelectedDrives: (drives: string[]) => void;
   toggleDrive: (letter: string) => void;
   setScanProgress: (progress: ScanProgress | null) => void;
+  pushScanProgressSample: (progress: ScanProgress) => void;
   setCurrentSession: (session: ScanSession | null) => void;
   setCategoryStats: (stats: CategoryStats[]) => void;
   setLargeFiles: (files: LargeFile[]) => void;
@@ -31,6 +37,7 @@ interface StoreActions {
   addCleanupOperation: (op: CleanupOperation) => void;
   updateCleanupOperation: (id: number, updates: Partial<CleanupOperation>) => void;
   setSettings: (settings: Partial<UserSettings>) => void;
+  setReducedMotion: (reduced: boolean) => void;
   setIsScanning: (scanning: boolean) => void;
   setLastError: (error: string | null) => void;
   resetScanData: () => void;
@@ -65,6 +72,9 @@ const initialState: AppState = {
   settings: defaultSettings,
   is_scanning: false,
   last_error: null,
+  scan_activity: [],
+  recent_scan_paths: [],
+  reduced_motion: false,
 };
 
 export const useStore = create<AppState & StoreActions>()(
@@ -83,6 +93,62 @@ export const useStore = create<AppState & StoreActions>()(
       })),
       
       setScanProgress: (scan_progress) => set({ scan_progress }),
+
+      pushScanProgressSample: (progress) =>
+        set((state) => {
+          const ts = progress.timestamp_ms ?? Date.now();
+          let nextActivity = state.scan_activity;
+          if (progress.stage === 'initializing' && progress.files_scanned === 0) {
+            nextActivity = [];
+          } else {
+            const point: ScanActivityPoint = {
+              timestamp_ms: ts,
+              files_scanned: progress.files_scanned,
+              directories_scanned: progress.directories_scanned,
+              total_size: progress.total_size,
+              files_per_second:
+                typeof progress.files_per_second === 'number' &&
+                Number.isFinite(progress.files_per_second)
+                  ? progress.files_per_second
+                  : null,
+            };
+            const prev = state.scan_activity[state.scan_activity.length - 1];
+            const changed =
+              !prev ||
+              prev.files_scanned !== point.files_scanned ||
+              prev.directories_scanned !== point.directories_scanned ||
+              prev.total_size !== point.total_size ||
+              ts - prev.timestamp_ms >= 900;
+            if (changed) {
+              const combined = [...state.scan_activity, point];
+              nextActivity =
+                combined.length > MAX_ACTIVITY_POINTS
+                  ? combined.slice(combined.length - MAX_ACTIVITY_POINTS)
+                  : combined;
+            }
+          }
+
+          let nextPaths = state.recent_scan_paths;
+          if (progress.stage === 'initializing' && !progress.current_path) {
+            nextPaths = [];
+          } else if (progress.current_path) {
+            const entry: ScanPathEntry = {
+              path: progress.current_path,
+              is_directory: Boolean(progress.current_is_directory),
+              stage: progress.stage,
+            };
+            if (state.recent_scan_paths[0]?.path !== entry.path) {
+              const deduped = state.recent_scan_paths.filter((p) => p.path !== entry.path);
+              nextPaths = [entry, ...deduped].slice(0, MAX_RECENT_PATHS);
+            }
+          }
+
+          return {
+            scan_progress: progress,
+            scan_activity: nextActivity,
+            recent_scan_paths: nextPaths,
+          };
+        }),
       
       setCurrentSession: (current_session) => set({ current_session }),
       
@@ -133,6 +199,8 @@ export const useStore = create<AppState & StoreActions>()(
       setSettings: (settings) => set((state) => ({
         settings: { ...state.settings, ...settings },
       })),
+
+      setReducedMotion: (reduced_motion) => set({ reduced_motion }),
       
       setIsScanning: (is_scanning) => set({ is_scanning }),
       
@@ -148,11 +216,16 @@ export const useStore = create<AppState & StoreActions>()(
         selected_recommendations: new Set(),
         is_scanning: false,
         last_error: null,
+        scan_activity: [],
+        recent_scan_paths: [],
       }),
     }),
     {
       name: 'spacepilot-settings',
-      partialize: (state) => ({ settings: state.settings }),
+      partialize: (state) => ({
+        settings: state.settings,
+        reduced_motion: state.reduced_motion,
+      }),
     }
   )
 );

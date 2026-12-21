@@ -57,6 +57,14 @@ impl ProgressTracker {
                         errors: *errors.read().await,
                         start_time: *start_time.read().await,
                         estimated_time_remaining: None,
+                        current_drive: None,
+                        current_is_directory: None,
+                        files_per_second: None,
+                        bytes_per_second: None,
+                        drives_completed: None,
+                        total_drives: None,
+                        files_hashed: None,
+                        timestamp_ms: Some(chrono::Utc::now().timestamp_millis()),
                     };
                     let _ = tx.send(progress);
                     break;
@@ -71,6 +79,14 @@ impl ProgressTracker {
                     errors: *errors.read().await,
                     start_time: *start_time.read().await,
                     estimated_time_remaining: None,
+                    current_drive: None,
+                    current_is_directory: None,
+                    files_per_second: None,
+                    bytes_per_second: None,
+                    drives_completed: None,
+                    total_drives: None,
+                    files_hashed: None,
+                    timestamp_ms: Some(chrono::Utc::now().timestamp_millis()),
                 };
 
                 if tx.send(progress).is_err() {

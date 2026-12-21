@@ -89,21 +89,32 @@ impl Scanner {
             scan_type,
         };
 
-        self.send_progress(ScanProgress {
-            stage: ScanStage::Initializing,
-            current_path: String::new(),
-            files_scanned: 0,
-            directories_scanned: 0,
-            total_size: 0,
-            errors: 0,
-            start_time: session.started_at,
-            estimated_time_remaining: None,
-        })
+        let scan_instant = std::time::Instant::now();
+        let total_drives = drive_letters.len() as u32;
+
+        self.send_progress(Self::build_progress(
+            ScanStage::Initializing,
+            String::new(),
+            0,
+            0,
+            0,
+            0,
+            session.started_at,
+            scan_instant,
+            None,
+            None,
+            0,
+            total_drives,
+            0,
+        ))
         .await;
 
         let mut all_files = Vec::new();
         let mut all_folders = Vec::new();
         let mut total_errors = 0u64;
+        let mut cumulative_size = 0u64;
+        let mut cumulative_hashed = 0u64;
+        let mut drives_completed = 0u32;
 
         // For incremental scans, load the previous completed session's records for comparison.
         let previous_records: Option<HashMap<String, FileRecord>> = if scan_type
@@ -135,11 +146,37 @@ impl Scanner {
             }
 
             let drive_path = format!("{}:\\", drive_letter);
-            let (files, folders, errors) = self
+            self.send_progress(Self::build_progress(
+                ScanStage::Discovering,
+                drive_path.clone(),
+                session.total_files,
+                session.total_directories,
+                cumulative_size,
+                total_errors,
+                session.started_at,
+                scan_instant,
+                Some(drive_letter.clone()),
+                Some(true),
+                drives_completed,
+                total_drives,
+                cumulative_hashed,
+            ))
+            .await;
+
+            let (files, folders, errors, drive_hashed) = self
                 .scan_drive(
                     &drive_path,
+                    drive_letter,
                     session_id,
                     session.started_at,
+                    scan_instant,
+                    session.total_files,
+                    session.total_directories,
+                    cumulative_size,
+                    total_errors,
+                    cumulative_hashed,
+                    drives_completed,
+                    total_drives,
                     scan_type,
                     previous_records.as_ref(),
                     &settings,
@@ -147,11 +184,15 @@ impl Scanner {
                 )
                 .await?;
 
+            let drive_size: u64 = files.iter().map(|f| f.size).sum();
             session.total_files += files.len() as u64;
             session.total_directories += folders.len() as u64;
+            cumulative_size += drive_size;
+            cumulative_hashed += drive_hashed;
             all_files.extend(files);
             all_folders.extend(folders);
             total_errors += errors;
+            drives_completed += 1;
         }
 
         // For incremental scans: detect deleted and renamed files.
@@ -209,16 +250,38 @@ impl Scanner {
         }
 
         if !self.is_cancelled().await {
-            self.send_progress(ScanProgress {
-                stage: ScanStage::Analyzing,
-                current_path: String::new(),
-                files_scanned: session.total_files,
-                directories_scanned: session.total_directories,
-                total_size: session.total_size,
-                errors: total_errors,
-                start_time: session.started_at,
-                estimated_time_remaining: None,
-            })
+            self.send_progress(Self::build_progress(
+                ScanStage::Analyzing,
+                String::new(),
+                session.total_files,
+                session.total_directories,
+                cumulative_size,
+                total_errors,
+                session.started_at,
+                scan_instant,
+                None,
+                None,
+                drives_completed,
+                total_drives,
+                cumulative_hashed,
+            ))
+            .await;
+
+            self.send_progress(Self::build_progress(
+                ScanStage::Saving,
+                String::new(),
+                session.total_files,
+                session.total_directories,
+                cumulative_size,
+                total_errors,
+                session.started_at,
+                scan_instant,
+                None,
+                None,
+                drives_completed,
+                total_drives,
+                cumulative_hashed,
+            ))
             .await;
 
             if !all_files.is_empty() {
@@ -229,48 +292,69 @@ impl Scanner {
                 self.db.insert_folder_records(&all_folders).await?;
             }
 
-            session.total_size = all_files.iter().map(|f| f.size).sum();
+            session.total_size = cumulative_size;
             session.error_count = total_errors;
             session.status = ScanSessionStatus::Completed;
             session.completed_at = Some(chrono::Utc::now().timestamp());
         } else {
+            session.total_size = cumulative_size;
+            session.error_count = total_errors;
             session.status = ScanSessionStatus::Cancelled;
             session.completed_at = Some(chrono::Utc::now().timestamp());
         }
 
         self.db.update_scan_session(&session).await?;
 
-        self.send_progress(ScanProgress {
-            stage: session.status.into(),
-            current_path: String::new(),
-            files_scanned: session.total_files,
-            directories_scanned: session.total_directories,
-            total_size: session.total_size,
-            errors: session.error_count,
-            start_time: session.started_at,
-            estimated_time_remaining: None,
-        })
+        self.send_progress(Self::build_progress(
+            session.status.into(),
+            String::new(),
+            session.total_files,
+            session.total_directories,
+            session.total_size,
+            session.error_count,
+            session.started_at,
+            scan_instant,
+            None,
+            None,
+            drives_completed,
+            total_drives,
+            cumulative_hashed,
+        ))
         .await;
 
         Ok(session)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn scan_drive(
         &self,
         root_path: &str,
+        drive_letter_label: &str,
         session_id: i64,
         session_started_at: i64,
+        scan_instant: std::time::Instant,
+        base_files: u64,
+        base_dirs: u64,
+        base_size: u64,
+        base_errors: u64,
+        base_hashed: u64,
+        drives_completed: u32,
+        total_drives: u32,
         scan_type: ScanType,
         previous_records: Option<&HashMap<String, FileRecord>>,
         settings: &UserSettings,
         safety: &SafetyEngine,
-    ) -> Result<(Vec<FileRecord>, Vec<FolderRecord>, u64)> {
+    ) -> Result<(Vec<FileRecord>, Vec<FolderRecord>, u64, u64)> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
         let mut errors = 0u64;
         let mut file_count = 0u64;
         let mut dir_count = 0u64;
         let mut running_total_size = 0u64;
+        let mut files_hashed = 0u64;
+        let mut last_emit = std::time::Instant::now();
+        let mut emitted_first = false;
+        let emit_interval = std::time::Duration::from_millis(200);
 
         let walker = WalkDir::new(root_path)
             .follow_links(false)
@@ -346,27 +430,39 @@ impl Scanner {
                     let path_str = path.to_string_lossy().to_string();
 
                     // For incremental scans: skip unchanged files.
-                    let content_hash = if scan_type == ScanType::Incremental {
+                    let mut did_hash = false;
+                    let content_hash = if is_dir {
+                        None
+                    } else if scan_type == ScanType::Incremental {
                         if let Some(prev_map) = previous_records {
                             if let Some(prev) = prev_map.get(&path_str) {
                                 // Same path, same size, same mtime → unchanged, skip content hash.
                                 if prev.size == size && prev.modified_at == modified_at {
-                                    // Unchanged — reuse previous content hash, don't re-read file.
                                     let reuse_hash = prev.content_hash.clone();
                                     file_count += 1;
                                     running_total_size += size;
 
-                                    if file_count % 1000 == 0 {
-                                        self.send_progress(ScanProgress {
-                                            stage: ScanStage::Scanning,
-                                            current_path: path_str.clone(),
-                                            files_scanned: file_count,
-                                            directories_scanned: dir_count,
-                                            total_size: running_total_size,
-                                            errors,
-                                            start_time: session_started_at,
-                                            estimated_time_remaining: None,
-                                        })
+                                    if !emitted_first
+                                        || file_count % 250 == 0
+                                        || last_emit.elapsed() >= emit_interval
+                                    {
+                                        emitted_first = true;
+                                        last_emit = std::time::Instant::now();
+                                        self.send_progress(Self::build_progress(
+                                            ScanStage::Scanning,
+                                            path_str.clone(),
+                                            base_files + file_count,
+                                            base_dirs + dir_count,
+                                            base_size + running_total_size,
+                                            base_errors + errors,
+                                            session_started_at,
+                                            scan_instant,
+                                            Some(drive_letter_label.to_string()),
+                                            Some(false),
+                                            drives_completed,
+                                            total_drives,
+                                            base_hashed + files_hashed,
+                                        ))
                                         .await;
                                     }
 
@@ -391,14 +487,59 @@ impl Scanner {
                                 }
                             }
                         }
-                        // New or modified file — compute content hash.
+                        // Emit Hashing stage cleanly before hashing large files if interval elapsed
+                        if last_emit.elapsed() >= emit_interval {
+                            last_emit = std::time::Instant::now();
+                            self.send_progress(Self::build_progress(
+                                ScanStage::Hashing,
+                                path_str.clone(),
+                                base_files + file_count,
+                                base_dirs + dir_count,
+                                base_size + running_total_size,
+                                base_errors + errors,
+                                session_started_at,
+                                scan_instant,
+                                Some(drive_letter_label.to_string()),
+                                Some(false),
+                                drives_completed,
+                                total_drives,
+                                base_hashed + files_hashed,
+                            ))
+                            .await;
+                        }
+                        did_hash = true;
                         compute_content_hash(path)
                     } else if scan_type == ScanType::Full {
+                        if last_emit.elapsed() >= emit_interval && size >= 1024 * 1024 {
+                            last_emit = std::time::Instant::now();
+                            self.send_progress(Self::build_progress(
+                                ScanStage::Hashing,
+                                path_str.clone(),
+                                base_files + file_count,
+                                base_dirs + dir_count,
+                                base_size + running_total_size,
+                                base_errors + errors,
+                                session_started_at,
+                                scan_instant,
+                                Some(drive_letter_label.to_string()),
+                                Some(false),
+                                drives_completed,
+                                total_drives,
+                                base_hashed + files_hashed,
+                            ))
+                            .await;
+                        }
+                        did_hash = true;
                         compute_content_hash(path)
                     } else {
                         // Quick scan — no content hash.
                         None
                     };
+
+                    let hashed_this_entry = did_hash && content_hash.is_some();
+                    if hashed_this_entry {
+                        files_hashed += 1;
+                    }
 
                     if is_dir {
                         dir_count += 1;
@@ -436,17 +577,33 @@ impl Scanner {
                         });
                     }
 
-                    if file_count % 1000 == 0 {
-                        self.send_progress(ScanProgress {
-                            stage: ScanStage::Scanning,
-                            current_path: path_str,
-                            files_scanned: file_count,
-                            directories_scanned: dir_count,
-                            total_size: running_total_size,
-                            errors,
-                            start_time: session_started_at,
-                            estimated_time_remaining: None,
-                        })
+                    let total_entries = file_count + dir_count;
+                    if !emitted_first
+                        || total_entries % 250 == 0
+                        || last_emit.elapsed() >= emit_interval
+                    {
+                        emitted_first = true;
+                        last_emit = std::time::Instant::now();
+                        let stage = if hashed_this_entry && total_entries <= 50 {
+                            ScanStage::Hashing
+                        } else {
+                            ScanStage::Scanning
+                        };
+                        self.send_progress(Self::build_progress(
+                            stage,
+                            path_str,
+                            base_files + file_count,
+                            base_dirs + dir_count,
+                            base_size + running_total_size,
+                            base_errors + errors,
+                            session_started_at,
+                            scan_instant,
+                            Some(drive_letter_label.to_string()),
+                            Some(is_dir),
+                            drives_completed,
+                            total_drives,
+                            base_hashed + files_hashed,
+                        ))
                         .await;
                     }
                 }
@@ -459,7 +616,52 @@ impl Scanner {
 
         self.calculate_folder_sizes(&mut folders, &files);
 
-        Ok((files, folders, errors))
+        Ok((files, folders, errors, files_hashed))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_progress(
+        stage: ScanStage,
+        current_path: String,
+        files_scanned: u64,
+        directories_scanned: u64,
+        total_size: u64,
+        errors: u64,
+        start_time: i64,
+        scan_instant: std::time::Instant,
+        current_drive: Option<String>,
+        current_is_directory: Option<bool>,
+        drives_completed: u32,
+        total_drives: u32,
+        files_hashed: u64,
+    ) -> ScanProgress {
+        let elapsed_secs = scan_instant.elapsed().as_secs_f64();
+        let (files_per_second, bytes_per_second) = if elapsed_secs >= 0.25 {
+            (
+                Some(files_scanned as f64 / elapsed_secs),
+                Some(total_size as f64 / elapsed_secs),
+            )
+        } else {
+            (None, None)
+        };
+        ScanProgress {
+            stage,
+            current_path,
+            files_scanned,
+            directories_scanned,
+            total_size,
+            errors,
+            start_time,
+            estimated_time_remaining: None,
+            current_drive,
+            current_is_directory,
+            files_per_second,
+            bytes_per_second,
+            drives_completed: Some(drives_completed),
+            total_drives: Some(total_drives),
+            files_hashed: Some(files_hashed),
+            timestamp_ms: Some(chrono::Utc::now().timestamp_millis()),
+        }
     }
 
     fn calculate_folder_sizes(&self, folders: &mut [FolderRecord], files: &[FileRecord]) {

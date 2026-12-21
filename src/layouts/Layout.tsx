@@ -25,6 +25,11 @@ import { scannerApi } from '@/services/api';
 import type { UnlistenFn } from '@/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatBytes } from '@/utils/format';
+import {
+  createProgressThrottler,
+  validateScanProgress,
+  validateScanSession,
+} from '@/utils/scanEvents';
 import './Layout.css';
 
 const primaryNavigation = [
@@ -52,7 +57,7 @@ export default function Layout() {
     current_session,
     last_error,
     setLastError,
-    setScanProgress,
+    pushScanProgressSample,
     setCurrentSession,
     setIsScanning,
   } = useStore();
@@ -60,27 +65,61 @@ export default function Layout() {
 
   useEffect(() => {
     let active = true;
+    const throttler = createProgressThrottler(120, (progress) => {
+      if (active) {
+        pushScanProgressSample(progress);
+      }
+    });
+
     const setupListeners = async () => {
       try {
-        const unlistenProgress = await scannerApi.onScanProgress((progress) => {
-          if (active) setScanProgress(progress);
-        });
-        const unlistenCompleted = await scannerApi.onScanCompleted((session) => {
-          if (active) {
-            setCurrentSession(session);
-            setIsScanning(false);
+        const unlistenProgress = await scannerApi.onScanProgress((payload) => {
+          if (!active) return;
+          const valid = validateScanProgress(payload);
+          if (valid) {
+            throttler.push(valid);
           }
+        });
+        const unlistenCompleted = await scannerApi.onScanCompleted((payload) => {
+          if (!active) return;
+          throttler.flush();
+          const valid = validateScanSession(payload);
+          if (valid) {
+            setCurrentSession(valid);
+          }
+          setIsScanning(false);
         });
         const unlistenError = await scannerApi.onScanError((error) => {
-          if (active) {
-            setLastError(`Scan error: ${error}`);
-            setIsScanning(false);
+          if (!active) return;
+          throttler.flush();
+          setLastError(`Scan error: ${typeof error === 'string' ? error : String(error)}`);
+          const cur = useStore.getState().current_session;
+          if (cur && cur.status === 'running') {
+            setCurrentSession({
+              ...cur,
+              status: 'failed',
+              completed_at: Math.floor(Date.now() / 1000),
+            });
           }
+          setIsScanning(false);
         });
         const unlistenCancelled = await scannerApi.onScanCancelled(() => {
-          if (active) {
-            setIsScanning(false);
+          if (!active) return;
+          throttler.flush();
+          const cur = useStore.getState().current_session;
+          const prog = useStore.getState().scan_progress;
+          if (cur && cur.status === 'running') {
+            setCurrentSession({
+              ...cur,
+              status: 'cancelled',
+              completed_at: Math.floor(Date.now() / 1000),
+              total_files: prog?.files_scanned ?? cur.total_files,
+              total_directories: prog?.directories_scanned ?? cur.total_directories,
+              total_size: prog?.total_size ?? cur.total_size,
+              error_count: prog?.errors ?? cur.error_count,
+            });
           }
+          setIsScanning(false);
         });
         if (active) {
           unlistenRefs.current = [
@@ -100,10 +139,11 @@ export default function Layout() {
       }
     };
 
-    setupListeners();
+    void setupListeners();
 
     return () => {
       active = false;
+      throttler.cancel();
       unlistenRefs.current.forEach((unlisten) => {
         try {
           unlisten();
@@ -113,7 +153,7 @@ export default function Layout() {
       });
       unlistenRefs.current = [];
     };
-  }, [setScanProgress, setCurrentSession, setIsScanning, setLastError]);
+  }, [pushScanProgressSample, setCurrentSession, setIsScanning, setLastError]);
 
   const toggleTheme = () => {
     const themes: ('dark' | 'light' | 'system')[] = ['dark', 'light', 'system'];
@@ -233,7 +273,7 @@ export default function Layout() {
 
           {!collapsed && (
             <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] text-[var(--color-text-muted)] flex items-center justify-between">
-              <span>v1.0.2</span>
+              <span>v1.1.0</span>
               <span>Local SQLite</span>
             </div>
           )}
@@ -252,18 +292,26 @@ export default function Layout() {
 
           <div className="flex items-center gap-2 flex-shrink-0">
             {is_scanning ? (
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] text-xs font-medium">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>
-                  Scanning{scan_progress ? ` • ${scan_progress.files_scanned.toLocaleString()} files` : '…'}
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-[var(--color-primary-subtle)] text-[var(--color-primary)] text-xs font-medium sp-fade-in-up">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span className="sp-tabular">
+                  {scan_progress?.stage === 'hashing'
+                    ? 'Hashing'
+                    : scan_progress?.stage === 'analyzing'
+                      ? 'Analyzing'
+                      : scan_progress?.stage === 'saving'
+                        ? 'Saving'
+                        : 'Scanning'}
+                  {scan_progress?.current_drive ? ` ${scan_progress.current_drive}:` : ''}
+                  {scan_progress ? ` • ${scan_progress.files_scanned.toLocaleString()} files` : '…'}
                 </span>
                 <button
                   type="button"
                   onClick={handleQuickCancelScan}
-                  className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] text-[11px]"
+                  className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] text-[11px] transition-colors"
                   aria-label="Cancel active scan"
                 >
-                  <Square className="w-2.5 h-2.5" />
+                  <Square className="w-2.5 h-2.5" aria-hidden="true" />
                   Stop
                 </button>
               </div>

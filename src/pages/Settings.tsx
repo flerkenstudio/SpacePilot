@@ -42,7 +42,7 @@ const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 
 export default function Settings() {
   const { settings, setSettings } = useStore();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, reducedMotion, setReducedMotion } = useTheme();
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -254,7 +254,7 @@ export default function Settings() {
             <div className="space-y-1.5 text-xs text-[var(--color-text-secondary)]">
               <div className="flex justify-between">
                 <span>Version</span>
-                <span className="font-mono text-[var(--color-text-primary)]">1.0.2</span>
+                <span className="font-mono text-[var(--color-text-primary)]">1.1.0</span>
               </div>
               <div className="flex justify-between">
                 <span>Platform</span>
@@ -305,6 +305,33 @@ export default function Settings() {
                       );
                     })}
                   </div>
+                </CardContent>
+              </Card>
+
+              <Card padding="sm">
+                <CardHeader className="mb-3">
+                  <CardTitle>Motion & Animations</CardTitle>
+                  <CardDescription>
+                    Control subtle transitions and live scan activity animations
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <label className="flex items-start gap-2.5 text-[13px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={reducedMotion}
+                      onChange={(e) => setReducedMotion(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-[var(--color-border)] text-[var(--color-primary)]"
+                    />
+                    <span>
+                      <span className="font-medium text-[var(--color-text-primary)] block">
+                        Reduce non-essential animations
+                      </span>
+                      <span className="text-xs text-[var(--color-text-secondary)]">
+                        Minimizes scanning motion, panel transitions, and chart animations. OS reduced-motion preferences are also respected automatically.
+                      </span>
+                    </span>
+                  </label>
                 </CardContent>
               </Card>
 
@@ -684,7 +711,7 @@ export default function Settings() {
                   </div>
                   <div>
                     <span className="text-[var(--color-text-muted)] block">Version</span>
-                    <span className="font-mono font-semibold">1.0.2</span>
+                    <span className="font-mono font-semibold">1.1.0</span>
                   </div>
                   <div>
                     <span className="text-[var(--color-text-muted)] block">Runtime</span>

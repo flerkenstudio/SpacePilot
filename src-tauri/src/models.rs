@@ -33,14 +33,33 @@ pub struct ScanProgress {
     pub errors: u64,
     pub start_time: i64,
     pub estimated_time_remaining: Option<u64>,
+    #[serde(default)]
+    pub current_drive: Option<String>,
+    #[serde(default)]
+    pub current_is_directory: Option<bool>,
+    #[serde(default)]
+    pub files_per_second: Option<f64>,
+    #[serde(default)]
+    pub bytes_per_second: Option<f64>,
+    #[serde(default)]
+    pub drives_completed: Option<u32>,
+    #[serde(default)]
+    pub total_drives: Option<u32>,
+    #[serde(default)]
+    pub files_hashed: Option<u64>,
+    #[serde(default)]
+    pub timestamp_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanStage {
     Initializing,
+    Discovering,
     Scanning,
+    Hashing,
     Analyzing,
+    Saving,
     Completed,
     Cancelled,
     Failed,

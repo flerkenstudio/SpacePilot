@@ -123,6 +123,17 @@ pub async fn start_scan(
                 } else {
                     ScanStage::Completed
                 };
+                let total_drives = final_session.drive_letters.len() as u32;
+                let elapsed_secs =
+                    (chrono::Utc::now().timestamp() - final_session.started_at).max(0) as f64;
+                let (files_per_second, bytes_per_second) = if elapsed_secs >= 0.25 {
+                    (
+                        Some(final_session.total_files as f64 / elapsed_secs),
+                        Some(final_session.total_size as f64 / elapsed_secs),
+                    )
+                } else {
+                    (None, None)
+                };
                 let _ = app_handle.emit(
                     "scan-progress",
                     ScanProgress {
@@ -134,6 +145,18 @@ pub async fn start_scan(
                         errors: final_session.error_count,
                         start_time: final_session.started_at,
                         estimated_time_remaining: None,
+                        current_drive: None,
+                        current_is_directory: None,
+                        files_per_second,
+                        bytes_per_second,
+                        drives_completed: if final_session.status == ScanSessionStatus::Completed {
+                            Some(total_drives)
+                        } else {
+                            None
+                        },
+                        total_drives: Some(total_drives),
+                        files_hashed: None,
+                        timestamp_ms: Some(chrono::Utc::now().timestamp_millis()),
                     },
                 );
                 if final_session.status == ScanSessionStatus::Cancelled {

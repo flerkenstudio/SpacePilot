@@ -79,3 +79,31 @@ async fn test_scan_cancellation_and_progress() {
         ScanSessionStatus::Cancelled | ScanSessionStatus::Completed
     ));
 }
+
+#[tokio::test]
+async fn test_scan_emits_real_stage_sequence_and_telemetry() {
+    let (_dir, db) = isolated_db().await;
+    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (scanner, _cancel_tx) = Scanner::new(db, progress_tx);
+
+    // Use a non-existent drive so test is fast, deterministic, and touches no user files.
+    let session = scanner
+        .scan_drives(vec!["Z".to_string()], 1, ScanType::Quick)
+        .await
+        .expect("scan_drives succeeds on missing drive");
+
+    let mut events = Vec::new();
+    while let Ok(ev) = progress_rx.try_recv() {
+        events.push(ev);
+    }
+
+    let stages: Vec<ScanStage> = events.iter().map(|e| e.stage).collect();
+    assert!(stages.contains(&ScanStage::Initializing));
+    assert!(stages.contains(&ScanStage::Discovering));
+    assert!(stages.contains(&ScanStage::Analyzing));
+    assert!(stages.contains(&ScanStage::Saving));
+    assert_eq!(stages.last().copied(), Some(ScanStage::Completed));
+    assert_eq!(session.status, ScanSessionStatus::Completed);
+    assert!(events.iter().all(|e| e.timestamp_ms.is_some()));
+    assert_eq!(events[0].total_drives, Some(1));
+}

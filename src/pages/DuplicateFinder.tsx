@@ -505,7 +505,7 @@ export default function DuplicateFinder() {
           />
         </Card>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 sp-fade-in-up">
           {filteredGroups.map((group) => {
             const isExpanded = expandedGroups.has(group.hash);
             const selectedInGroup = group.files.filter((f) => selectedFiles.has(f.path));
@@ -563,20 +563,22 @@ export default function DuplicateFinder() {
                   </div>
                 </div>
 
-                {isExpanded && (
-                  <div className="border-t border-[var(--color-border)]">
-                    <div
-                      className={`${ROW_GRID_CLASS} px-3 py-1.5 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-xs font-semibold text-[var(--color-text-secondary)]`}
-                    >
-                      <div className="text-center">Sel</div>
-                      <div>File</div>
-                      <div>Size</div>
-                      <div>Modified</div>
-                      <div>Path</div>
-                      <div className="text-right">Actions</div>
-                    </div>
+                <div className="sp-expand-panel" data-expanded={isExpanded}>
+                  <div className="sp-expand-inner">
+                    {isExpanded && (
+                      <div className="border-t border-[var(--color-border)]">
+                        <div
+                          className={`${ROW_GRID_CLASS} px-3 py-1.5 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-xs font-semibold text-[var(--color-text-secondary)]`}
+                        >
+                          <div className="text-center">Sel</div>
+                          <div>File</div>
+                          <div>Size</div>
+                          <div>Modified</div>
+                          <div>Path</div>
+                          <div className="text-right">Actions</div>
+                        </div>
 
-                    {group.files.map((file: DuplicateFile, index: number) => {
+                        {group.files.map((file: DuplicateFile, index: number) => {
                       const isSelected = selectedFiles.has(file.path);
                       const isFirst = index === 0;
                       return (
@@ -640,6 +642,8 @@ export default function DuplicateFinder() {
                     })}
                   </div>
                 )}
+                  </div>
+                </div>
               </Card>
             );
           })}

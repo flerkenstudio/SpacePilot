@@ -3,20 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import {
   HardDrive,
   Trash2,
-  AlertTriangle,
   CheckCircle2,
   RefreshCw,
   Play,
   ExternalLink,
   Copy,
-  Square,
-  Clock,
   Database,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
+import { ScanActivityPanel } from '@/components/ui/ScanActivityPanel';
+import { ScanCompletionBanner } from '@/components/ui/ScanCompletionBanner';
 import { drivesApi, historyApi, scannerApi } from '@/services/api';
 import { useStore } from '@/store';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -28,7 +27,6 @@ import {
   formatBytes,
   formatBytesParts,
   formatDateTime,
-  formatDurationSeconds,
 } from '@/utils/format';
 
 export default function Dashboard() {
@@ -40,6 +38,8 @@ export default function Dashboard() {
     setSelectedDrives,
     toggleDrive,
     scan_progress,
+    scan_activity,
+    recent_scan_paths,
     current_session,
     setCurrentSession,
     is_scanning,
@@ -232,13 +232,6 @@ export default function Dashboard() {
         }
       />
 
-      {current_session?.status === 'failed' && (
-        <div className="sp-alert sp-alert-error" role="alert">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-          <span>Last scan encountered an error. You can start a new scan below.</span>
-        </div>
-      )}
-
       {/* Compact storage metrics (separated labels, values, and units) */}
       <div className="sp-grid-4">
         <MetricCard
@@ -273,46 +266,26 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Live Scan Progress */}
+      {/* Live Scan Activity Panel */}
       {is_scanning && scan_progress && (
-        <Card padding="sm" className="border-[var(--color-primary)]">
-          <CardContent className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <StatusBadge variant="blue" size="sm">
-                  {scan_progress.stage}
-                </StatusBadge>
-                <span className="font-semibold text-[13px] text-[var(--color-text-primary)]">
-                  Scanning {scan_progress.files_scanned.toLocaleString()} files •{' '}
-                  {scan_progress.directories_scanned.toLocaleString()} folders
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-[var(--color-text-secondary)]">
-                <span className="font-mono">{formatBytes(scan_progress.total_size)}</span>
-                <span className="font-mono flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  {formatDurationSeconds(elapsedSeconds)}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleCancelScan}
-                  icon={<Square className="w-3.5 h-3.5" />}
-                >
-                  Cancel Scan
-                </Button>
-              </div>
-            </div>
-            <Progress
-              value={scan_progress.files_scanned}
-              max={Math.max(scan_progress.files_scanned + 500, 1000)}
-              size="sm"
-            />
-            <div className="text-xs font-mono text-[var(--color-text-muted)] truncate">
-              {scan_progress.current_path || 'Preparing scan…'}
-            </div>
-          </CardContent>
-        </Card>
+        <ScanActivityPanel
+          progress={scan_progress}
+          elapsedSeconds={elapsedSeconds}
+          scanType={scanType}
+          activity={scan_activity}
+          recentPaths={recent_scan_paths}
+          onCancel={handleCancelScan}
+        />
+      )}
+
+      {/* Completion / Cancellation / Failure Banner */}
+      {!is_scanning && current_session && current_session.status !== 'running' && (
+        <ScanCompletionBanner
+          session={current_session}
+          onNavigate={navigate}
+          onRetry={handleScanSelected}
+          showAnalyzeLink
+        />
       )}
 
       {/* Storage Utilization + Quick Actions & Recent Scan */}
@@ -343,10 +316,14 @@ export default function Dashboard() {
               {drives.slice(0, 4).map((drive) => {
                 const pct =
                   drive.total_space > 0 ? (drive.used_space / drive.total_space) * 100 : 0;
+                const isDriveActive =
+                  is_scanning && scan_progress?.current_drive?.toUpperCase() === drive.letter.toUpperCase();
                 return (
                   <div
                     key={drive.letter}
-                    className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] flex items-center justify-between gap-3"
+                    className={`px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] flex items-center justify-between gap-3 transition-colors ${
+                      isDriveActive ? 'sp-drive-active' : ''
+                    }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between text-xs mb-1">
@@ -501,8 +478,13 @@ export default function Dashboard() {
                 {drives.map((drive) => {
                   const pct =
                     drive.total_space > 0 ? (drive.used_space / drive.total_space) * 100 : 0;
+                  const isDriveActive =
+                    is_scanning && scan_progress?.current_drive?.toUpperCase() === drive.letter.toUpperCase();
                   return (
-                    <tr key={drive.letter}>
+                    <tr
+                      key={drive.letter}
+                      className={isDriveActive ? 'bg-[var(--color-primary-subtle)] transition-colors' : ''}
+                    >
                       <td className="text-center">
                         <input
                           type="checkbox"

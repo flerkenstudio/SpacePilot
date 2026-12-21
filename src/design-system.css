@@ -745,3 +745,200 @@
   font-weight: 600;
   color: var(--color-text-primary);
 }
+
+/* ==========================================================================
+   Motion Design System — Restrained Windows Desktop Utility Animations
+   All animations use transform/opacity only, respect prefers-reduced-motion,
+   and honor user Settings toggle ([data-reduced-motion="true"]).
+   ========================================================================== */
+
+:root {
+  --motion-hover: 140ms;
+  --motion-press: 120ms;
+  --motion-progress: 280ms;
+  --motion-card: 180ms;
+  --motion-tab: 160ms;
+  --motion-complete: 320ms;
+  --motion-expand: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes sp-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes sp-scan-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes sp-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sp-drive-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 1px var(--color-primary), 0 0 0 0 var(--color-primary-glow);
+  }
+  50% {
+    box-shadow: 0 0 0 1px var(--color-primary), 0 0 0 3px var(--color-primary-glow);
+  }
+}
+
+.sp-indeterminate-track {
+  position: relative;
+  overflow: hidden;
+}
+
+.sp-indeterminate-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-primary) 45%,
+    var(--color-primary-hover) 55%,
+    transparent 100%
+  );
+  animation: sp-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.sp-scan-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--color-primary);
+  animation: sp-scan-pulse 1.5s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.sp-scan-dot-success {
+  background-color: var(--color-success);
+  animation: none;
+}
+
+.sp-scan-dot-warning {
+  background-color: var(--color-warning);
+  animation: none;
+}
+
+.sp-scan-dot-error {
+  background-color: var(--color-error);
+  animation: none;
+}
+
+.sp-fade-in-up {
+  animation: sp-fade-in-up var(--motion-card) var(--motion-ease) both;
+}
+
+.sp-complete-enter {
+  animation: sp-fade-in-up var(--motion-complete) var(--motion-ease) both;
+}
+
+.sp-tab-panel {
+  animation: sp-fade-in-up var(--motion-tab) var(--motion-ease) both;
+}
+
+.sp-drive-active {
+  border-color: var(--color-primary) !important;
+  background-color: var(--color-primary-subtle) !important;
+  animation: sp-drive-ring 2s ease-in-out infinite;
+}
+
+.sp-path-transition {
+  transition: opacity var(--motion-hover) var(--motion-ease),
+    color var(--motion-hover) var(--motion-ease);
+}
+
+.sp-expand-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--motion-expand) var(--motion-ease),
+    opacity var(--motion-expand) var(--motion-ease);
+}
+
+.sp-expand-panel[data-expanded="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sp-expand-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.sp-phase-step {
+  transition: background-color var(--motion-hover) var(--motion-ease),
+    border-color var(--motion-hover) var(--motion-ease),
+    color var(--motion-hover) var(--motion-ease);
+}
+
+.sp-metric-value,
+.sp-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-scan-surface {
+  border-color: var(--color-primary);
+  transition: border-color var(--motion-card) var(--motion-ease),
+    box-shadow var(--motion-card) var(--motion-ease);
+  box-shadow: 0 0 0 1px var(--color-primary-subtle), var(--shadow-sm);
+}
+
+/* Global Reduced Motion Support (OS preference + SpacePilot setting) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sp-indeterminate-bar {
+    width: 100%;
+    opacity: 0.55;
+    transform: none !important;
+    background: var(--color-primary);
+  }
+}
+
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+[data-reduced-motion="true"] .sp-indeterminate-bar {
+  width: 100%;
+  opacity: 0.55;
+  transform: none !important;
+  background: var(--color-primary);
+}

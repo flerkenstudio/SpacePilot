@@ -5,6 +5,32 @@ All notable changes to SpacePilot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-21
+
+### Added
+- **Advanced Scanning & Analysis Animation Engine**: restrained Windows desktop motion design system in `src/design-system.css` (`transform`/`opacity` only, zero layout shifts) with global `prefers-reduced-motion` support and a persistent **Reduce non-essential animations** toggle in Settings (`data-reduced-motion="true"`).
+- **Reusable Scan Activity & Completion UI**:
+  - `ScanActivityPanel`: animated status dot, live counters (`tabular-nums`), honest indeterminate progress bar (no artificial percentages or fake `max = files + 500`), real phase stepper (`Initializing` → `Discovering` → `Scanning` → `Hashing` → `Analyzing` → `Saving` → `Completed`), middle-truncated active path with full tooltip, recent path trail, real throughput readout (`files/s`, `bytes/s`, hashed count), lightweight SVG activity sparkline from genuine samples, and `aria-live="polite"` summary announcements.
+  - `ScanCompletionBanner`: honest completion, cancellation (with partial discovered counts), and failure states with Retry and direct navigation to Drive Analysis, Duplicate Finder, Large Files, and Smart Cleanup.
+- **Extended Real Backend Scan Telemetry** (`src-tauri/src/models.rs`, `src-tauri/src/scanner/mod.rs`, `src-tauri/src/commands/scanner.rs`):
+  - New `ScanStage` variants: `Discovering`, `Hashing`, `Saving` (all serde lowercase, backward-compatible).
+  - Optional `ScanProgress` fields: `current_drive`, `current_is_directory`, `files_per_second`, `bytes_per_second`, `drives_completed`, `total_drives`, `files_hashed`, `timestamp_ms`.
+- **Event Validation & Throttling** (`src/utils/scanEvents.ts`): strict runtime validation for `scan-progress` and `scan-completed` payloads, client-side progress throttler (120ms coalescing with immediate stage-transition flushes), middle-path truncation, and honest phase state computation.
+- **Bounded Activity Store** (`src/store/index.ts`): caps live sparkline history at 60 samples and recent paths at 5 entries; persists `reduced_motion` cleanly without breaking the SQLite schema.
+- **Focused Tests**: added `src/test/scan-animation.test.tsx` (13 tests) and `test_scan_emits_real_stage_sequence_and_telemetry` in `src-tauri/tests/scanner_tests.rs`.
+
+### Changed
+- Dashboard highlights actively scanned drives (`sp-drive-active`), replaces the artificial progress bar with `ScanActivityPanel`, and shows `ScanCompletionBanner` on completion, cancellation, or error.
+- Drive Analysis adds smooth CSS tab transitions (`sp-tab-panel`), animated folder hierarchy expand/collapse (`sp-expand-panel`), restrained chart animation disabled under reduced motion or large datasets, and replaces the artificial progress bar with `ScanActivityPanel`.
+- Duplicate Finder, Large Files, and Smart Cleanup add subtle reveal/expand transitions while keeping `VirtualList` instantaneous for large datasets.
+- Layout header displays live scan stage, active drive, and file count, and unsubscribes scan listeners cleanly on unmount.
+- Bumped authoritative version to `1.1.0` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `Layout.tsx`, and `Settings.tsx`.
+
+### Fixed
+- Fixed multi-drive progress counter reset in `src-tauri/src/scanner/mod.rs` by accumulating base file/directory/size/error/hash counts across drives.
+- Replaced fixed 1,000-file-only progress emission with combined time-based (200ms) and count-based (250-entry) throttling so small scans and slow hashing update smoothly without flooding the UI.
+- Removed fake `files_scanned + 500` progress bar calculation from Dashboard and Drive Analysis.
+
 ## [1.0.2] - 2026-12-21
 
 ### Added

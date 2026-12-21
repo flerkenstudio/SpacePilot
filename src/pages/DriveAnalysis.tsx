@@ -30,7 +30,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
 import { MetricCard } from '@/components/ui/MetricCard';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ScanActivityPanel } from '@/components/ui/ScanActivityPanel';
+import { ScanCompletionBanner } from '@/components/ui/ScanCompletionBanner';
 import { analyzerApi, drivesApi, scannerApi } from '@/services/api';
 import { useStore } from '@/store';
 import type { CategoryStats, Drive, FolderNode, ExtensionStat } from '@/types';
@@ -66,6 +67,9 @@ export default function DriveAnalysis() {
     is_scanning,
     setIsScanning,
     scan_progress,
+    scan_activity,
+    recent_scan_paths,
+    reduced_motion,
     resetScanData,
     category_stats,
     setCategoryStats,
@@ -262,11 +266,15 @@ export default function DriveAnalysis() {
             {node.file_count.toLocaleString()} files
           </span>
         </div>
-        {isExpanded && hasChildren && (
-          <div className="folder-children">
-            {node.children.map((child) => renderFolderNode(child, depth + 1))}
+        <div className={`sp-expand-panel`} data-expanded={isExpanded && hasChildren}>
+          <div className="sp-expand-inner">
+            {isExpanded && hasChildren && (
+              <div className="folder-children">
+                {node.children.map((child) => renderFolderNode(child, depth + 1))}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     );
   };
@@ -406,33 +414,26 @@ export default function DriveAnalysis() {
         />
       </div>
 
-      {/* Live Scan Progress Strip */}
+      {/* Live Scan Activity Panel */}
       {is_scanning && scan_progress && (
-        <Card padding="sm" className="border-[var(--color-primary)]">
-          <CardContent className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
-                <StatusBadge variant="blue" size="sm">
-                  {scan_progress.stage}
-                </StatusBadge>
-                <span className="font-medium text-[var(--color-text-primary)]">
-                  Scanning {driveLetter}:\
-                </span>
-              </div>
-              <span className="font-mono text-[var(--color-text-secondary)]">
-                {scan_progress.files_scanned.toLocaleString()} files • {formatBytes(scan_progress.total_size)}
-              </span>
-            </div>
-            <Progress
-              value={scan_progress.files_scanned}
-              max={Math.max(scan_progress.files_scanned + 500, 1000)}
-              size="sm"
-            />
-            <div className="text-xs font-mono text-[var(--color-text-muted)] truncate">
-              {scan_progress.current_path || 'Enumerating directories…'}
-            </div>
-          </CardContent>
-        </Card>
+        <ScanActivityPanel
+          progress={scan_progress}
+          elapsedSeconds={elapsedSeconds}
+          scanType={scanType}
+          activity={scan_activity}
+          recentPaths={recent_scan_paths}
+          onCancel={handleCancelScan}
+          driveLabel={driveLetter}
+        />
+      )}
+
+      {/* Completion / Cancellation / Failure Banner */}
+      {!is_scanning && current_session && current_session.status !== 'running' && (
+        <ScanCompletionBanner
+          session={current_session}
+          onNavigate={navigate}
+          onRetry={handleStartScan}
+        />
       )}
 
       {/* Drive Capacity Bar */}
@@ -535,7 +536,7 @@ export default function DriveAnalysis() {
           ) : (
             <>
               {activeTab === 'overview' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sp-tab-panel">
                   <Card padding="sm">
                     <CardHeader className="mb-3">
                       <CardTitle>Storage by Category</CardTitle>
@@ -575,7 +576,13 @@ export default function DriveAnalysis() {
                                     fontSize: '12px',
                                   }}
                                 />
-                                <Bar dataKey="sizeMB" radius={[0, 4, 4, 0]} barSize={16}>
+                                <Bar
+                                  dataKey="sizeMB"
+                                  radius={[0, 4, 4, 0]}
+                                  barSize={16}
+                                  isAnimationActive={!reduced_motion && chartData.length <= 12}
+                                  animationDuration={280}
+                                >
                                   {chartData.slice(0, 8).map((entry) => (
                                     <Cell
                                       key={entry.category}
@@ -664,7 +671,7 @@ export default function DriveAnalysis() {
               )}
 
               {activeTab === 'folders' && (
-                <Card padding="none">
+                <Card padding="none" className="sp-tab-panel">
                   <div className="sp-card-header flex items-center justify-between">
                     <div>
                       <CardTitle>Folder Hierarchy</CardTitle>
@@ -705,7 +712,7 @@ export default function DriveAnalysis() {
               )}
 
               {activeTab === 'largest-folders' && (
-                <Card padding="none">
+                <Card padding="none" className="sp-tab-panel">
                   <div className="sp-card-header">
                     <CardTitle>Largest Folders</CardTitle>
                     <CardDescription>Top folders by cumulative size on {driveLetter}:</CardDescription>
@@ -768,7 +775,7 @@ export default function DriveAnalysis() {
               )}
 
               {activeTab === 'extensions' && (
-                <Card padding="none">
+                <Card padding="none" className="sp-tab-panel">
                   <div className="sp-card-header">
                     <CardTitle>File Types & Extensions</CardTitle>
                     <CardDescription>Top 50 extensions by total space consumed</CardDescription>
@@ -823,7 +830,7 @@ export default function DriveAnalysis() {
               )}
 
               {activeTab === 'large-files' && (
-                <Card padding="none">
+                <Card padding="none" className="sp-tab-panel">
                   <div className="sp-card-header flex items-center justify-between">
                     <div>
                       <CardTitle>Largest Files</CardTitle>

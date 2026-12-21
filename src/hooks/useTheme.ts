@@ -3,7 +3,7 @@ import { useStore } from '@/store';
 import { settingsApi } from '@/services/api';
 
 export function useTheme() {
-  const { settings, setSettings } = useStore();
+  const { settings, setSettings, reduced_motion, setReducedMotion } = useStore();
 
   const applyTheme = useCallback((theme: 'dark' | 'light' | 'system') => {
     const root = document.documentElement;
@@ -16,6 +16,15 @@ export function useTheme() {
     root.classList.toggle('light', !isDark);
     root.style.colorScheme = isDark ? 'dark' : 'light';
   }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (reduced_motion) {
+      root.setAttribute('data-reduced-motion', 'true');
+    } else {
+      root.removeAttribute('data-reduced-motion');
+    }
+  }, [reduced_motion]);
 
   const setTheme = useCallback(
     (theme: 'dark' | 'light' | 'system') => {
@@ -45,6 +54,8 @@ export function useTheme() {
   return {
     theme: settings.theme,
     setTheme,
+    reducedMotion: reduced_motion,
+    setReducedMotion,
     initializeTheme: () => applyTheme(settings.theme),
   };
 }

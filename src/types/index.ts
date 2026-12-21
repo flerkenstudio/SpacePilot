@@ -10,8 +10,19 @@ export interface Drive {
   is_system_drive: boolean;
 }
 
+export type ScanStage =
+  | 'initializing'
+  | 'discovering'
+  | 'scanning'
+  | 'hashing'
+  | 'analyzing'
+  | 'saving'
+  | 'completed'
+  | 'cancelled'
+  | 'failed';
+
 export interface ScanProgress {
-  stage: 'initializing' | 'scanning' | 'analyzing' | 'completed' | 'cancelled' | 'failed';
+  stage: ScanStage;
   current_path: string;
   files_scanned: number;
   directories_scanned: number;
@@ -19,6 +30,28 @@ export interface ScanProgress {
   errors: number;
   start_time: number;
   estimated_time_remaining?: number;
+  current_drive?: string;
+  current_is_directory?: boolean;
+  files_per_second?: number;
+  bytes_per_second?: number;
+  drives_completed?: number;
+  total_drives?: number;
+  files_hashed?: number;
+  timestamp_ms?: number;
+}
+
+export interface ScanActivityPoint {
+  timestamp_ms: number;
+  files_scanned: number;
+  directories_scanned: number;
+  total_size: number;
+  files_per_second: number | null;
+}
+
+export interface ScanPathEntry {
+  path: string;
+  is_directory: boolean;
+  stage: ScanStage;
 }
 
 export interface FileRecord {
@@ -241,6 +274,9 @@ export interface AppState {
   settings: UserSettings;
   is_scanning: boolean;
   last_error: string | null;
+  scan_activity: ScanActivityPoint[];
+  recent_scan_paths: ScanPathEntry[];
+  reduced_motion: boolean;
 }
 
 export type UnlistenFn = () => void;

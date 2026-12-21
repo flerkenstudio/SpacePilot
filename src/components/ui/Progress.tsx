@@ -7,6 +7,8 @@ interface ProgressProps extends HTMLAttributes<HTMLDivElement> {
   labelRight?: string;
   variant?: 'default' | 'success' | 'warning' | 'error';
   size?: 'sm' | 'md' | 'lg';
+  indeterminate?: boolean;
+  ariaLabel?: string;
 }
 
 export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
@@ -19,6 +21,8 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
       labelRight,
       variant = 'default',
       size = 'md',
+      indeterminate = false,
+      ariaLabel,
       children,
       ...props
     },
@@ -43,22 +47,32 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
 
     return (
       <div
-        className={`sp-progress ${sizeClasses[size]} ${showLabel ? 'mb-5' : ''} ${className}`}
+        className={`sp-progress ${indeterminate ? 'sp-indeterminate-track' : ''} ${sizeClasses[size]} ${showLabel ? 'mb-5' : ''} ${className}`}
         ref={ref}
         {...props}
       >
-        <div
-          className={`sp-progress-bar ${variantClasses[variant]} ${sizeClasses[size]} transition-all duration-300 ease-out`}
-          style={{ width: `${percentage}%` }}
-          role="progressbar"
-          aria-valuenow={clampedValue}
-          aria-valuemin={0}
-          aria-valuemax={max}
-        />
+        {indeterminate ? (
+          <div
+            className="sp-indeterminate-bar"
+            role="progressbar"
+            aria-label={ariaLabel || 'Operation in progress'}
+            aria-valuetext="In progress — total count unknown"
+          />
+        ) : (
+          <div
+            className={`sp-progress-bar ${variantClasses[variant]} ${sizeClasses[size]} transition-all duration-300 ease-out`}
+            style={{ width: `${percentage}%` }}
+            role="progressbar"
+            aria-label={ariaLabel}
+            aria-valuenow={clampedValue}
+            aria-valuemin={0}
+            aria-valuemax={max}
+          />
+        )}
         {showLabel && (
           <div className="sp-progress-label">
-            <span className="truncate">{children || `${Math.round(percentage)}%`}</span>
-            <span className="font-mono flex-shrink-0">{labelRight ?? `${clampedValue}/${max}`}</span>
+            <span className="truncate">{children || (indeterminate ? 'In progress…' : `${Math.round(percentage)}%`)}</span>
+            <span className="font-mono flex-shrink-0">{labelRight ?? (indeterminate ? 'Live' : `${clampedValue}/${max}`)}</span>
           </div>
         )}
       </div>

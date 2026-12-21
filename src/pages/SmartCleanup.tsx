@@ -410,7 +410,7 @@ export default function SmartCleanup() {
 
           {/* Inline Selection Action Bar */}
           {selectedItems.length > 0 && (
-            <Card padding="sm" className="border-[var(--color-primary)] bg-[var(--color-surface-subtle)]">
+            <Card padding="sm" className="border-[var(--color-primary)] bg-[var(--color-surface-subtle)] sp-fade-in-up">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="text-[13px]">
                   <span className="font-semibold text-[var(--color-text-primary)]">
