@@ -107,7 +107,7 @@ All screenshots were captured from the actual running Windows desktop applicatio
 
 ### End users (download release)
 
-The current release is **v1.0.2 (pre-release)**. Automated frontend checks (133/133 Vitest, TypeScript, ESLint, Vite build), Rust checks (`cargo fmt`, `check`, `clippy`, 102/102 tests), and Windows x64 MSI/NSIS builds with SHA-256 verification all pass. Interactive install/launch/uninstall verification and code signing remain pending prior to stable-release promotion.
+The current release is **v1.0.2 (Latest)**. Automated frontend checks (133/133 Vitest, TypeScript, ESLint, Vite build), Rust checks (`cargo fmt`, `check`, `clippy`, 102/102 tests), and Windows x64 MSI/NSIS builds with SHA-256 verification all pass. Note: installers are unsigned, and interactive install/launch/uninstall verification was not automated in the build environment.
 
 Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.0.2):
 

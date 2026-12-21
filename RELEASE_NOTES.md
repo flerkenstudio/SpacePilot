@@ -1,8 +1,8 @@
-# SpacePilot v1.0.2 — Pre-Release
+# SpacePilot v1.0.2
 
 **Release date:** 2026-12-21  
 **Tag:** `v1.0.2`  
-**Status:** Public **pre-release**. All automated frontend and Rust test suites pass, both Windows x64 installers (MSI and NSIS) are freshly built and SHA-256 verified, and genuine desktop screenshots are included. Interactive install → launch → 7-page workflow → uninstall testing on both installers and code signing remain pending, so this release is published as a **pre-release** rather than promoted to stable.
+**Status:** Public **Latest release** (promoted at maintainer request). All automated frontend and Rust test suites pass, both Windows x64 installers (MSI and NSIS) are freshly built and SHA-256 verified, and genuine desktop screenshots are included. Note: installers are **unsigned**, and interactive install → launch → 7-page workflow → uninstall testing was not executed automatically in the build environment.
 
 ---
 
@@ -116,9 +116,9 @@ Seven genuine screenshots captured from the running Windows desktop application 
 
 ---
 
-## Remaining Limitations & Pre-Release Gate
+## Known Limitations
 
 - **Unsigned installers** (`NotSigned`); code-signing certificate is not configured.
-- **Interactive installer QA pending**: Run install → launch → verify all 7 pages → disposable-folder scan → uninstall for both MSI and NSIS before promoting `v1.0.2` from pre-release to Latest/stable.
+- **Interactive installer QA**: Install → launch → verify all 7 pages → disposable-folder scan → uninstall was not run in the non-interactive build session.
 - Local SQLite database is stored unencrypted on disk (privacy-first, offline-only).
 - 5 pre-existing unused-dependency warnings in `src-tauri/Cargo.toml` (`byte-unit`, `ignore`, `sysinfo`, `thiserror`, `tracing-subscriber`).
