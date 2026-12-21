@@ -107,7 +107,7 @@ All screenshots were captured from the actual running Windows desktop applicatio
 
 ### End users (download release)
 
-The current stable release is **v1.0.2 (Latest)**, and **v1.1.0 (Pre-Release)** adds the real-time scanning & analysis animation engine backed by live Rust/Tauri scan telemetry (`Discovering`, `Scanning`, `Hashing`, `Analyzing`, `Saving`, honest indeterminate progress, live discovery-rate sparkline, and reduced-motion support). Automated frontend checks (146/146 Vitest, TypeScript, ESLint, Vite build), Rust checks (`cargo fmt`, `check`, `clippy`, 103/103 tests), and Windows x64 MSI/NSIS builds with SHA-256 verification all pass.
+The current release is **v1.1.0 (Latest)**, which adds the real-time scanning & analysis animation engine backed by live Rust/Tauri scan telemetry (`Discovering`, `Scanning`, `Hashing`, `Analyzing`, `Saving`, honest indeterminate progress, live discovery-rate sparkline, and reduced-motion support). Automated frontend checks (146/146 Vitest, TypeScript, ESLint, Vite build), Rust checks (`cargo fmt`, `check`, `clippy`, 103/103 tests), GitHub Actions CI (`50761295670`), and Windows x64 MSI/NSIS builds with SHA-256 verification all pass. Note: installers are unsigned, and interactive GUI/installer QA was not automated in the build environment.
 
 Download installers from the [GitHub Releases page](https://github.com/flerkenstudio/SpacePilot/releases/tag/v1.1.0):
 

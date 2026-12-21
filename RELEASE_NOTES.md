@@ -1,8 +1,8 @@
-# SpacePilot v1.1.0 (Pre-Release)
+# SpacePilot v1.1.0
 
 **Release date:** 2026-12-21  
 **Tag:** `v1.1.0`  
-**Status:** Public **pre-release**. Introduces the real-time scanning & analysis animation engine backed by genuine Rust/Tauri scan telemetry. All 146 frontend tests, 103 Rust tests, TypeScript strict check, ESLint (`--max-warnings 0`), `cargo fmt`, `cargo clippy`, Vite production build, and both Windows x64 MSI/NSIS builds with SHA-256 verification passed. Kept as a pre-release until live Windows GUI animation walkthrough, updated scanning screenshots, interactive MSI/NSIS install/uninstall QA, and optional code signing are completed.
+**Status:** Public **Latest release** (promoted at maintainer request). Introduces the real-time scanning & analysis animation engine backed by genuine Rust/Tauri scan telemetry. All 146 frontend tests, 103 Rust tests, TypeScript strict check, ESLint (`--max-warnings 0`), `cargo fmt`, `cargo clippy`, Vite production build, GitHub Actions CI (`50761295670`), and both Windows x64 MSI/NSIS builds with SHA-256 verification passed. Note: installers are **unsigned**, and live Windows GUI walkthrough, fresh scanning-animation screenshots, and interactive MSI/NSIS install/uninstall QA were not executed automatically in the non-interactive build session.
 
 ---
 
